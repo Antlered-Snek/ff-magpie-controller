@@ -1,18 +1,23 @@
+
+
 #include <Arduino.h>
 
-// put function declarations here:
-int myFunction(int, int);
+#include "pins.h"
+#include "battery_failsafe.h"
+#include "sensor_management.h"
+#include "queue_interfaces.h"
+
 
 void setup() {
-  // put your setup code here, to run once:
-  int result = myFunction(2, 3);
+	// Serial for Debugging
+	Serial.begin(115200);
+
+	// Queue Setup
+	initialize_queue_interfaces();
+
+	// Task Setups
+	batteryFailsafe_setup();
+	sensorManagement_setup();
 }
 
-void loop() {
-  // put your main code here, to run repeatedly:
-}
-
-// put function definitions here:
-int myFunction(int x, int y) {
-  return x + y;
-}
+void loop() {}
