@@ -4,7 +4,8 @@
 
 #include "pins.h"
 #include "battery_failsafe.h"
-#include "sensor_management.h"
+#include "controller.h"
+#include "driver.h"
 #include "queue_interfaces.h"
 
 
@@ -17,7 +18,8 @@ void setup() {
 
 	// Task Setups
 	batteryFailsafe_setup();
-	sensorManagement_setup();
+	controller_setup();
+	// driver_setup();
 }
 
 void loop() {}
