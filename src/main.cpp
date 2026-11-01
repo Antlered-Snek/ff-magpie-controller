@@ -19,7 +19,7 @@ void setup() {
 	// Task Setups
 	batteryFailsafe_setup();
 	controller_setup();
-	// driver_setup();
+	driver_setup();
 }
 
 void loop() {}

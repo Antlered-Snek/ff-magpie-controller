@@ -20,23 +20,20 @@ void driver_setup() {
 	xTaskCreatePinnedToCore(
 		driver_task,			// Task Function
 		"Driver Task",			// Task name
-		8192,						// Stack size
-		NULL,						// Parameters
-		1,							// Priority
+		8192,					// Stack size
+		NULL,					// Parameters
+		1,						// Priority
 		&driver_xHandle,		// Task Handle
-		0							// Core 0: Sensor Collection
+		0						// Core 0: Sensor Collection
 	);
 }
 
 void driver_task(void *paramater) {
 	while(true) {
-		
 		// Accept raw_drive queue
 		Raw_Drive pwm_command;
 		xQueueReceive(raw_drive, &pwm_command, portMAX_DELAY);		// Wait Indefinitely until a new command is received
-		// ...
-
-		
+		drive_motor_raw(pwm_command);
 	}
 }
 
@@ -50,20 +47,20 @@ void drive_motor_raw(Raw_Drive input) {
 	// Right Motor
 	if (input.direction.right == 1) {
 		ledcWrite(MOT_R_0_CHANNEL, PWM_HIGH);
-		ledcWrite(MOT_R_1_CHANNEL, input.pwm.right);
+		ledcWrite(MOT_R_1_CHANNEL, input.pwm);
 	}
 	else {
-		ledcWrite(MOT_R_0_CHANNEL, input.pwm.right);
+		ledcWrite(MOT_R_0_CHANNEL, input.pwm);
 		ledcWrite(MOT_R_1_CHANNEL, PWM_HIGH);
 	}
 
 	// Left Motor
 	if (input.direction.left == 1) {
 		ledcWrite(MOT_L_0_CHANNEL, PWM_HIGH);
-		ledcWrite(MOT_L_1_CHANNEL, input.pwm.left);
+		ledcWrite(MOT_L_1_CHANNEL, input.pwm);
 	}
 	else {
-		ledcWrite(MOT_L_0_CHANNEL, input.pwm.left);
+		ledcWrite(MOT_L_0_CHANNEL, input.pwm);
 		ledcWrite(MOT_L_1_CHANNEL, PWM_HIGH);
 	}
 }

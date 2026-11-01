@@ -14,7 +14,7 @@ extern QueueHandle_t measured_twist;
 extern QueueHandle_t desired_twist;
 extern QueueHandle_t raw_drive;
 extern QueueHandle_t telemetry_data;
-extern QueueHandle_t new_pid_coeffs;
+extern QueueHandle_t pid_update;
 extern QueueHandle_t grab;
 
 
@@ -24,9 +24,9 @@ typedef struct { double linear, angular; } Twist;
 typedef struct { bool state; } Grabber;
 
 typedef struct { 
-	struct { float kp, ki; } linear;
-	struct { float kp, ki; } angular;
-} Sent_PID_Constants;
+	struct { double kp, ki; } linear;
+	struct { double kp, ki; } angular;
+}PID_Constants;
 
 typedef struct {
 	struct { int8_t 	left, right; } direction;
@@ -46,6 +46,16 @@ struct {
 	SemaphoreHandle_t modify;
 } encoder;
 
+enum class PID_ControlTarget : uint8_t {
+	Linear,
+	Angular
+};
+
+typedef struct {
+	PID_ControlTarget target;
+	double kp, ki;
+} PID_Update;
+
 
 // Queue Setup
 inline void initialize_queue_interfaces() {
@@ -58,6 +68,6 @@ inline void initialize_queue_interfaces() {
 	desired_twist	= xQueueCreate(1, sizeof(Twist));
 	raw_drive		= xQueueCreate(1, sizeof(Raw_Drive));
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));
-	new_pid_coeffs	= xQueueCreate(1, sizeof(Sent_PID_Constants));
+	pid_update		= xQueueCreate(1, sizeof(PID_Update));
 	grab			= xQueueCreate(1, sizeof(Grabber));
 }
