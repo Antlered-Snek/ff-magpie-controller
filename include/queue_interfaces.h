@@ -3,6 +3,8 @@
 #include <Arduino.h>
 
 
+// Mutex
+extern portMUX_TYPE encoder_mux;
 
 // Queue Handler
 	// Sensors
@@ -13,9 +15,11 @@ extern QueueHandle_t measured_twist;
 	// Main
 extern QueueHandle_t desired_twist;
 extern QueueHandle_t raw_drive;
+extern QueueHandle_t grab;
+
+	// Tuning
 extern QueueHandle_t telemetry_data;
 extern QueueHandle_t pid_update;
-extern QueueHandle_t grab;
 
 
 // Mailbox Formats
@@ -26,7 +30,7 @@ typedef struct { bool state; } Grabber;
 typedef struct { 
 	struct { double kp, ki; } linear;
 	struct { double kp, ki; } angular;
-}PID_Constants;
+} PID_Constants;
 
 typedef struct {
 	struct { int8_t 	left, right; } direction;
@@ -42,7 +46,7 @@ typedef struct {
 struct {
 	struct { uint32_t left, right; } pulses;
 	struct { uint32_t left, right; } previous_pulses;
-	struct { uint8_t  left, right; } direction;
+	struct { int8_t  left, right; } direction;
 	SemaphoreHandle_t modify;
 } encoder;
 
@@ -67,7 +71,11 @@ inline void initialize_queue_interfaces() {
 	// Main
 	desired_twist	= xQueueCreate(1, sizeof(Twist));
 	raw_drive		= xQueueCreate(1, sizeof(Raw_Drive));
+	grab			= xQueueCreate(1, sizeof(Grabber));
+
+	// Tuning
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));
 	pid_update		= xQueueCreate(1, sizeof(PID_Update));
-	grab			= xQueueCreate(1, sizeof(Grabber));
+
+	Serial.println("Queue Interfaces initialized...");
 }

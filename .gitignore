@@ -4,4 +4,4 @@
 .vscode/launch.json
 .vscode/ipch
 .editorconfig
-.keeptrack
+compile_commands.json

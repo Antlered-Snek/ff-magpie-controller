@@ -7,9 +7,13 @@
 TaskHandle_t batteryFailsafe_xHandle = NULL;
 
 void batteryFailsafe_setup() {
+	Serial.println("Battery Failsafe Setup:");
+	Serial.println("     Desc: battery voltage monitor\n");
+
 	// Serial2 Setup
 	Serial2.begin(9600, SERIAL_8N1, SERIAL2_RX_PIN, SERIAL2_TX_PIN);
 	Serial2.setTimeout(20);
+	Serial.println("> Serial2 initialized...");
 
 	// Task Creation
 	xTaskCreatePinnedToCore(
@@ -19,8 +23,9 @@ void batteryFailsafe_setup() {
 		NULL,						// Parameters
 		1,							// Priority
 		&batteryFailsafe_xHandle,	// Task Handle
-		0							// Core 0: Sensor Collection
+		0							// Core 0: Auxiliary Sensor Collection
 	);
+	Serial.println("> Battery Failsafe Task created!");
 }
 
 void batteryFailsafe_task(void *parameter) {

@@ -2,6 +2,9 @@
 #include "queue_interfaces.h"
 
 
+// Mutex
+portMUX_TYPE encoder_mux = portMUX_INITIALIZER_UNLOCKED;
+
 // Queue Handler
 	// Sensors
 QueueHandle_t battery_voltage	= NULL;
@@ -11,6 +14,8 @@ QueueHandle_t measured_twist	= NULL;
 	// Main
 QueueHandle_t desired_twist		= NULL;
 QueueHandle_t raw_drive			= NULL;
+QueueHandle_t grab				= NULL;
+
+	// Tuning
 QueueHandle_t telemetry_data	= NULL;
 QueueHandle_t pid_update		= NULL;
-QueueHandle_t grab				= NULL;

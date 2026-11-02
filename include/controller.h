@@ -28,10 +28,11 @@ extern TaskHandle_t controller_xHandle;
 
 // Function Declarations
 inline uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
-void   get_pid_constants(double kp, double ki, PID_ControlTarget target);
+void get_pid_constants(double *kp, double *ki, PID_ControlTarget target);
 void store_pid_constants(double kp, double ki, PID_ControlTarget target);
 
 // Process Wrappers
+void update_encoder_direction(Raw_Drive *sent);
 void compute_pid_and_update_motors();
 void update_motors(bool is_turning, bool is_moving);
 

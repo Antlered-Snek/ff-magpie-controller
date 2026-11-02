@@ -7,6 +7,7 @@
 #include "controller.h"
 #include "driver.h"
 #include "queue_interfaces.h"
+#include "odometry.h"
 
 
 void setup() {
@@ -20,6 +21,7 @@ void setup() {
 	batteryFailsafe_setup();
 	controller_setup();
 	driver_setup();
+	odometry_setup();
 }
 
-void loop() {}
+void loop() { vTaskDelete(NULL); }

@@ -29,10 +29,14 @@ PID pid_angular(&velocity_input.angular, &pwm_output, &velocity_desired.angular,
 
 
 void controller_setup() {
+	Serial.println("Controller Task Setup:");
+	Serial.println("     Desc: PID loop and Twist command processor\n");
+
 	// Getting PID Constants
 	PID_Constants k;
-	get_pid_constants(&k.linear.kp , &k.linear.ki , PID_ControlTarget::Linear );
+	get_pid_constants(&k.linear.kp, &k.linear.ki, PID_ControlTarget::Linear);
 	get_pid_constants(&k.angular.kp, &k.angular.ki, PID_ControlTarget::Angular);
+	Serial.println("> PID Constants loaded into memory...");
 	
 	// PID Setup
 	pid_linear. SetTunings(k.linear.kp , k.linear.ki , 0.0);
@@ -41,6 +45,8 @@ void controller_setup() {
 	pid_angular.SetOutputLimits(-1023, 1023);
 	pid_linear. SetMode(MANUAL);
 	pid_angular.SetMode(MANUAL);
+	Serial.println("> PID Loops initialized...");
+
 
 	// Task Creation
 	xTaskCreatePinnedToCore(
@@ -50,8 +56,9 @@ void controller_setup() {
 		NULL,						// Parameters
 		1,							// Priority
 		&controller_xHandle,		// Task Handle
-		0							// Core 0: Sensor Collection
-	);	
+		0							// Core 1: Time-Critical Code
+	);
+	Serial.println("> Controller Task created!");
 }
 
 
@@ -128,6 +135,14 @@ void store_pid_constants(double kp, double ki, PID_ControlTarget target) {
 
 
 // Process Wrappers
+void update_encoder_direction(Raw_Drive *sent) {
+	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
+		encoder.direction.right = sent->direction.right;
+		encoder.direction.left  = sent->direction.left;
+		xSemaphoreGive(encoder.modify);
+	}
+}
+
 void compute_pid_and_update_motors () {
 	// Persistent Variables
 	static bool rover_is_idle = true;
@@ -181,5 +196,6 @@ void update_motors(bool is_turning, bool is_moving) {
 		sent.direction.right = 0;
 	}
 
+	update_encoder_direction(&sent);
 	xQueueOverwrite(raw_drive, &sent);
 }
