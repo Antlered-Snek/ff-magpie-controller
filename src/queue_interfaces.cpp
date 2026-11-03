@@ -3,7 +3,9 @@
 
 
 // Mutex
-portMUX_TYPE encoder_mux = portMUX_INITIALIZER_UNLOCKED;
+
+portMUX_TYPE encoder_mux	= portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE i2c_mux		= portMUX_INITIALIZER_UNLOCKED;
 
 // Queue Handler
 	// Sensors

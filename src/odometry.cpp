@@ -168,30 +168,33 @@ bool init_mpu6050() {
 }
 
 int16_t read_gyro_z_raw() {
+	if (xSemaphoreTake(i2c_semaphore, pdMS_TO_TICKS(10)) == pdFAIL) { return 0; }
 	// Point to the Gyro Z high register
-    Wire.beginTransmission(MPU6050_ADDR);
-    Wire.write(MPU6050_GYRO_ZOUT_H);
-    if (Wire.endTransmission(false) != 0) {
-        return 0;
-    }
+	Wire.beginTransmission(MPU6050_ADDR);
+	Wire.write(MPU6050_GYRO_ZOUT_H);
+	if (Wire.endTransmission(false) != 0) {	return 0; }
 
-    // Request 2 bytes (High and Low for Z-axis)
-    uint8_t bytesReceived = Wire.requestFrom((uint8_t)MPU6050_ADDR, (size_t)2);
-    if (bytesReceived != 2) { return 0; }
+	// Request 2 bytes (High and Low for Z-axis)
+	uint8_t bytesReceived = Wire.requestFrom((uint8_t)MPU6050_ADDR, (size_t)2);
+	if (bytesReceived != 2) { return 0; }
 
-    uint16_t raw = ((uint16_t)Wire.read() << 8) | Wire.read();
+	// Interpret bytes
+	uint16_t raw = ((uint16_t)Wire.read() << 8) | Wire.read();
+	xSemaphoreGive(i2c_semaphore);
     int32_t gyro_z = (raw & 0x8000) ? (int32_t)raw - 0x10000 : raw;
     gyro_z = -gyro_z;
 	return gyro_z;
 }
 
 void calibrate_gyro_z() {
+	vTaskPrioritySet(NULL, 2);		// Start of Calibration
     double total = 0.0;
     for (uint16_t sample = 0; sample < GYRO_Z_CALIBRATION_SAMPLES; ++sample) {
         total += read_gyro_z_filtered_raw();
-        delay(2);
+        vTaskDelay(2);
     }
 	gyro_z_offset = total / GYRO_Z_CALIBRATION_SAMPLES;
+	vTaskPrioritySet(NULL, 1);		// End of Calibration
 
 	// Store in Preferences
 	Preferences preferences;

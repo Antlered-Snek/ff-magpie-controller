@@ -1,9 +1,5 @@
 #pragma once
 
-#include <Arduino.h>
-
-
-
 // Motors
 const int MOT_R_0_PIN	= 32;			const int MOT_R_0_CHANNEL = 0;
 const int MOT_R_1_PIN	= 33;			const int MOT_R_1_CHANNEL = 1;

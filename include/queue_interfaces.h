@@ -4,6 +4,7 @@
 
 
 // Mutex
+SemaphoreHandle_t i2c_semaphore;
 extern portMUX_TYPE encoder_mux;
 
 // Queue Handler
@@ -63,6 +64,9 @@ typedef struct {
 
 // Queue Setup
 inline void initialize_queue_interfaces() {
+	// I2C Semahore
+	i2c_semaphore = xSemaphoreCreateMutex();
+
 	// Sensors
 	battery_voltage = xQueueCreate(1, sizeof(Battery_Voltage));
 	// rangefinder
