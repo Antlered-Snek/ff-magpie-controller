@@ -4,7 +4,7 @@
 
 
 // Mutex
-SemaphoreHandle_t i2c_semaphore;
+extern SemaphoreHandle_t i2c_semaphore;
 extern portMUX_TYPE encoder_mux;
 
 // Queue Handler
@@ -44,12 +44,13 @@ typedef struct {
 	Battery_Voltage battery{};
 } Telemetry_Data;
 
-struct {
+struct EncoderState {
 	struct { uint32_t left, right; } pulses;
 	struct { uint32_t left, right; } previous_pulses;
 	struct { int8_t  left, right; } direction;
 	SemaphoreHandle_t modify;
-} encoder;
+};
+extern EncoderState encoder;
 
 enum class PID_ControlTarget : uint8_t {
 	Linear,

@@ -4,8 +4,10 @@
 
 // Mutex
 
+SemaphoreHandle_t i2c_semaphore = NULL;
 portMUX_TYPE encoder_mux	= portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE i2c_mux		= portMUX_INITIALIZER_UNLOCKED;
+EncoderState encoder{};
 
 // Queue Handler
 	// Sensors

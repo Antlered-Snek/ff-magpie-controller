@@ -1,0 +1,186 @@
+#include "pilot.h"
+#include "web_interface.h"
+
+#include "pins.h"
+#include <cstring>
+
+
+TaskHandle_t pilot_xHandle = NULL;
+
+
+// Variables
+PilotState pilot_state{};
+constexpr char AP_SSID[] 		= "Magpie-Tuning";
+constexpr char AP_PASSWORD[]	= "magpie1234";
+char serialBuffer[64];
+size_t serialLength = 0;
+bool serialOverflow = false;
+
+
+
+// Task Functions
+void pilot_task(void *parameter) {
+	while (true) {
+		expire_timed_command();
+		if (telemetry_data != NULL) {
+			xQueueReceive(telemetry_data, &pilot_state.telemetry, 0);
+		}
+		if (WiFi.softAPgetStationNum() > 0) {
+			serialLength = 0;
+			serialOverflow = false;
+			while (Serial1.available()) { Serial1.read(); }
+			handleWebInterface();
+		}
+		else { read_serial_command(); }
+		vTaskDelay(pdMS_TO_TICKS(1));
+	}
+}
+
+void pilot_setup() {
+	Serial.println("Pilot Task Setup:");
+	Serial.println("     Desc: reading commands from Raspberry Pi or a human Pilot for movement and tuning\n");
+
+	// Raspberry Pi Communication
+	Serial1.begin(115200, SERIAL_8N1, SERIAL1_RX_PIN, SERIAL1_TX_PIN);
+	Serial.println("> Raspberry Pi Serial initialized...");
+
+	// Getting PID Constants
+	get_pid_constants(&pilot_state.pid_constants.linear.kp , &pilot_state.pid_constants.linear.ki , PID_ControlTarget::Linear );
+	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki, PID_ControlTarget::Angular);
+	pilot_state.drive.direction.left = 1;
+	pilot_state.drive.direction.right = 1;
+	Serial.println("> PID Constants acquired from memory...");
+
+	// Access Point Setup
+	WiFi.mode(WIFI_AP);
+	if (!WiFi.softAP(AP_SSID, AP_PASSWORD)) {
+		Serial.println("Failed to start tuning access point; serial mode "
+					   "remains available.");
+	} else {
+		beginWebInterface();
+		Serial.printf("Tuning AP ready: %s at http://%s\n", AP_SSID,
+					  WiFi.softAPIP().toString().c_str());
+	}
+	Serial.println("> Access Point initialized...");
+
+	// Task
+	xTaskCreatePinnedToCore(
+		pilot_task,
+		"Pilot Task",
+		8192,
+		NULL,
+		1,
+		&pilot_xHandle,
+		0
+	);
+	Serial.println("Pilot Task created!");
+}
+
+
+
+
+
+
+// Function Declarations
+void apply_serial_command(char *line) {
+	char *firstEnd;
+	double linear = strtod(line, &firstEnd);
+	if (firstEnd == line || *firstEnd != ',') { return; }
+
+	char *second = firstEnd + 1;
+	char *secondEnd;
+	double angular = strtod(second, &secondEnd);
+	if (secondEnd == second || *secondEnd != ',' || !std::isfinite(linear) ||
+		!std::isfinite(angular)) {
+		return;
+	}
+
+	char *stateValue = secondEnd + 1;
+	while (*stateValue == ' ' || *stateValue == '\t') {
+		++stateValue;
+	}
+	char *end = stateValue + strlen(stateValue);
+	while (end > stateValue &&
+		   (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) {
+		--end;
+	}
+	*end = '\0';
+
+	bool grabberState;
+	if (strcmp(stateValue, "1") == 0 || strcasecmp(stateValue, "true") == 0) {
+		grabberState = true;
+	} else if (strcmp(stateValue, "0") == 0 ||
+			   strcasecmp(stateValue, "false") == 0) {
+		grabberState = false;
+	} else {
+		return;
+	}
+
+	// Update Data
+	pilot_state.move.linear = linear;
+	pilot_state.move.angular = angular;
+	pilot_state.grabber.state = grabberState;
+	BaseType_t twistQueueResult = xQueueOverwrite(desired_twist, &pilot_state.move);
+	BaseType_t grabQueueResult = xQueueOverwrite(grab, &pilot_state.grabber);
+
+	// Debug only: report accepted Serial1 values and whether both queues were updated.
+	Serial.printf(
+		"DEBUG Serial1 accepted: linear=%.3f angular=%.3f grabber=%s "
+		"target_twist=%s grab=%s\n",
+		static_cast<double>(pilot_state.move.linear),
+		static_cast<double>(pilot_state.move.angular),
+		pilot_state.grabber.state ? "ON" : "OFF",
+		twistQueueResult == pdPASS ? "OK" : "FAILED",
+		grabQueueResult == pdPASS ? "OK" : "FAILED");
+
+	pilot_state.timer.duration = 0;
+	pilot_state.timedCommand = TimedCommandType::None;
+}
+
+void read_serial_command() {
+	while (Serial1.available()) {
+		char ch = static_cast<char>(Serial1.read());
+		if (ch == '\n') {
+			if (!serialOverflow && serialLength > 0) {
+				serialBuffer[serialLength] = '\0';
+				apply_serial_command(serialBuffer);
+			}
+			serialLength = 0;
+			serialOverflow = false;
+		} else if (!serialOverflow) {
+			if (serialLength + 1 < sizeof(serialBuffer)) {
+				serialBuffer[serialLength++] = ch;
+			} else {
+				serialLength = 0;
+				serialOverflow = true;
+			}
+		}
+	}
+}
+
+void expire_timed_command() {
+	if (pilot_state.timedCommand == TimedCommandType::None ||
+		static_cast<uint32_t>(millis() - pilot_state.timer.started) < pilot_state.timer.duration) {
+		return;
+	}
+
+	if		(pilot_state.timedCommand == TimedCommandType::LinearVelocity) {
+		pilot_state.move.linear = 0;
+		xQueueOverwrite(desired_twist, &pilot_state.move);
+
+	}
+	else if (pilot_state.timedCommand == TimedCommandType::AngularVelocity) {
+		pilot_state.move.angular = 0;
+		xQueueOverwrite(desired_twist, &pilot_state.move);
+	}
+	else if (pilot_state.timedCommand == TimedCommandType::Pwm) {
+		pilot_state.drive.pwm = 0;
+		pilot_state.drive.direction.left = 1;
+		pilot_state.drive.direction.right = 1;
+		xQueueOverwrite(raw_drive, &pilot_state.drive);
+	}
+
+	// Reset Timer
+	pilot_state.timer.duration = 0;
+	pilot_state.timedCommand = TimedCommandType::None;
+}

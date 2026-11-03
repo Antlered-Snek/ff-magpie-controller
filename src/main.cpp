@@ -8,6 +8,7 @@
 #include "driver.h"
 #include "queue_interfaces.h"
 #include "odometry.h"
+#include "pilot.h"
 
 
 void setup() {
@@ -22,6 +23,7 @@ void setup() {
 	controller_setup();
 	driver_setup();
 	odometry_setup();
+	pilot_setup();
 }
 
 void loop() { vTaskDelete(NULL); }
