@@ -22,16 +22,19 @@ bool serialOverflow = false;
 void pilot_task(void *parameter) {
 	while (true) {
 		expire_timed_command();
-		if (telemetry_data != NULL) {
-			xQueueReceive(telemetry_data, &pilot_state.telemetry, 0);
-		}
-		if (WiFi.softAPgetStationNum() > 0) {
+		xQueueReceive(telemetry_data, &pilot_state.telemetry, 0);
+
+		bool is_manually_piloted = (WiFi.softAPgetStationNum() > 0);
+		if (is_manually_piloted) {
 			serialLength = 0;
 			serialOverflow = false;
 			while (Serial1.available()) { Serial1.read(); }
 			handleWebInterface();
 		}
-		else { read_serial_command(); }
+		else {
+			read_serial_command();
+			send_serial_telemetry();
+		}
 		vTaskDelay(pdMS_TO_TICKS(1));
 	}
 }
@@ -47,8 +50,8 @@ void pilot_setup() {
 	// Getting PID Constants
 	get_pid_constants(&pilot_state.pid_constants.linear.kp , &pilot_state.pid_constants.linear.ki , PID_ControlTarget::Linear );
 	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki, PID_ControlTarget::Angular);
-	pilot_state.drive.direction.left = 1;
-	pilot_state.drive.direction.right = 1;
+	pilot_state.drive.direction.left  = 0;
+	pilot_state.drive.direction.right = 0;
 	Serial.println("> PID Constants acquired from memory...");
 
 	// Access Point Setup
@@ -175,12 +178,23 @@ void expire_timed_command() {
 	}
 	else if (pilot_state.timedCommand == TimedCommandType::Pwm) {
 		pilot_state.drive.pwm = 0;
-		pilot_state.drive.direction.left = 1;
-		pilot_state.drive.direction.right = 1;
+		pilot_state.drive.direction.left  = 0;
+		pilot_state.drive.direction.right = 0;
 		xQueueOverwrite(raw_drive, &pilot_state.drive);
 	}
 
 	// Reset Timer
 	pilot_state.timer.duration = 0;
 	pilot_state.timedCommand = TimedCommandType::None;
+}
+
+void send_serial_telemetry() {
+	const Telemetry_Data &telemetry = pilot_state.telemetry;
+	Serial1.printf("%.3f,%.3f,%u,%u,%u,%u\n",
+				   telemetry.move.linear,
+				   telemetry.move.angular,
+				   static_cast<unsigned>(telemetry.grabber.state),
+				   static_cast<unsigned>(telemetry.battery.cell1_mv),
+				   static_cast<unsigned>(telemetry.battery.cell2_mv),
+				   static_cast<unsigned>(telemetry.rangefinder.distance));
 }

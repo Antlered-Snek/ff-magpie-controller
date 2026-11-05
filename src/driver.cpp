@@ -28,7 +28,7 @@ void driver_setup() {
 		NULL,					// Parameters
 		1,						// Priority
 		&driver_xHandle,		// Task Handle
-		0						// Core 0: Sensor Collection
+		1						// Core 1: Time-Critical Code
 	);
 	Serial.println("> Driver Task created!");
 }

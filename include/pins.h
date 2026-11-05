@@ -12,7 +12,7 @@ const int MOT_L_ENCODER = 36;
 
 // Serial1: Raspberry Pi 4
 const int SERIAL1_TX_PIN = 27;
-const int SERIAL1_RX_PIN = 24;
+const int SERIAL1_RX_PIN = 14;
 
 // Serial2: Battery Failsafe
 const int SERIAL2_TX_PIN = -1;  // Disables

@@ -1,16 +1,14 @@
 #include <Arduino.h>
 #include "controller.h"
-#include "pins.h"
 #include "queue_interfaces.h"
 
 
-
-
-
-// Task
 TaskHandle_t controller_xHandle = NULL;
 
 // Global Variables
+Rangefinder lidar;
+Grabber arm;
+Battery_Voltage battery;
 int16_t pack_voltage_mv = 0;
 const uint16_t motor_max_voltage_mv = 5400;
 
@@ -31,6 +29,13 @@ PID pid_angular(&velocity_input.angular, &pwm_output, &velocity_desired.angular,
 void controller_setup() {
 	Serial.println("Controller Task Setup:");
 	Serial.println("     Desc: PID loop and Twist command processor\n");
+
+	// Setup Default Values
+	lidar.distance = 10000;	// Default of 10m
+	battery.cell1_mv = 3500;		// Default of 3.5V
+	battery.cell2_mv = 3500;		// Default of 3.5V
+	arm.state = false;
+	Serial.println("> Defaults initialized...");
 
 	// Getting PID Constants
 	PID_Constants k;
@@ -56,37 +61,51 @@ void controller_setup() {
 		NULL,						// Parameters
 		1,							// Priority
 		&controller_xHandle,		// Task Handle
-		0							// Core 1: Time-Critical Code
+		1							// Core 1: Time-Critical Code
 	);
-	Serial.println("> Controller Task created!");
+	Serial.println("> Controller Task created!\n\n");
 }
 
 
 
 void controller_task(void *parameter) {
 	while(true) {
-		// Rangefinder
-		// Measured Twist (Wheel Odometry)
-		// Battery Voltage
-		Battery_Voltage battery;
+		// Read Low-Frequency Sensors
+		xQueueReceive(rangefinder, &lidar, 0);
+		xQueueReceive(grab, &arm, 0);
 		xQueueReceive(battery_voltage, &battery, 0);
 		pack_voltage_mv = battery.cell1_mv + battery.cell2_mv;
+
+		// Battery Safety
+		const uint16_t CELL_SAFETY_LIMIT = 3500; 
+		if (battery.cell1_mv <= CELL_SAFETY_LIMIT) { emergency_stop_operation(1, battery.cell1_mv); break; }
+		if (battery.cell2_mv <= CELL_SAFETY_LIMIT) { emergency_stop_operation(2, battery.cell2_mv); break; }
+
 		// Serial.printf("cell1: %10d      cell2: %10d\n", battery.cell1_mv, battery.cell2_mv);	// Debug
 		// vTaskDelay(pdMS_TO_TICKS(1000));
 		
-		// Update PID Constants
+		// PID Constants
 		PID_Update k;
-		if (xQueueReceive(pid_update, &k, 0) == pdPASS) {
+		const bool pid_constants_were_updated = (xQueueReceive(pid_update, &k, 0) == pdPASS); 
+		if (pid_constants_were_updated) {
 			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear .SetTunings(k.kp, k.ki, 0.00); }
 			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, 0.00); }
 		}
 
-		// Receive Desired Twist
+		// PID Control
+		xQueueReceive(measured_twist, &velocity_input, 0);
 		xQueueReceive(desired_twist, &velocity_desired, 0);
-
-		// Update PID
 		compute_pid_and_update_motors();
+
+		// Send Telemetry
+		Telemetry_Data sent;
+		sent.battery		= battery;
+		sent.grabber		= arm;
+		sent.move			= velocity_input;
+		sent.rangefinder	= lidar;
+		xQueueOverwrite(telemetry_data, &sent);
 	}
+	vTaskDelete(NULL);
 }
 
 
@@ -192,7 +211,7 @@ void update_motors(bool is_turning, bool is_moving) {
 		sent.direction.right = sent.direction.left;
 	}
 	else {
-		sent.direction.left = 0;
+		sent.direction.left  = 0;
 		sent.direction.right = 0;
 	}
 

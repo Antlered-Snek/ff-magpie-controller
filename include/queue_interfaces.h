@@ -27,6 +27,7 @@ extern QueueHandle_t pid_update;
 typedef struct { uint16_t cell1_mv, cell2_mv; } Battery_Voltage;
 typedef struct { double linear, angular; } Twist;
 typedef struct { bool state; } Grabber;
+typedef struct { uint16_t distance; } Rangefinder;
 
 typedef struct { 
 	struct { double kp, ki; } linear;
@@ -42,6 +43,7 @@ typedef struct {
 	Twist move{};
 	Grabber grabber{};
 	Battery_Voltage battery{};
+	Rangefinder rangefinder{};
 } Telemetry_Data;
 
 struct EncoderState {
@@ -70,7 +72,7 @@ inline void initialize_queue_interfaces() {
 
 	// Sensors
 	battery_voltage = xQueueCreate(1, sizeof(Battery_Voltage));
-	// rangefinder
+	rangefinder		= xQueueCreate(1, sizeof(Rangefinder));
 	measured_twist	= xQueueCreate(1, sizeof(Twist));
 
 	// Main

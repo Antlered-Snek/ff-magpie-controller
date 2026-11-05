@@ -31,7 +31,7 @@ void odometry_task(void *parameter) {
 		
 		// Debug / Send
 		xQueueOverwrite(measured_twist, &sent);
-		Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG);
+		// Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG);
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -48,15 +48,15 @@ void odometry_setup() {
 	encoder.pulses.right = 0;
 	encoder.previous_pulses.left  = 0;
 	encoder.previous_pulses.right = 0;
-	encoder.direction.left  = 1;
-	encoder.direction.right = 1;
+	encoder.direction.left  = 0;
+	encoder.direction.right = 0;
 	Serial.println("> Encoder Object initialized...");
 	
 	if (!init_mpu6050()) {
-		Serial.println("MPU6050 initialization failed.");
-		while (true) { delay(1000); }
+		Serial.println("> !MPU6050 initialization failed!");
+		while (true) { vTaskDelay(pdMS_TO_TICKS(1000)); }
 	}
-	Serial.println("MPU6050 initialized...");
+	Serial.println("> MPU6050 initialized...");
 
 	// Interrupt Setup
 	pinMode(MOT_R_ENCODER, INPUT);	// External Pull-ups required
@@ -80,7 +80,7 @@ void odometry_setup() {
 		&odometry_xHandle,			// Task handle
 		1							// Either Core 1 or 0, usually Core 0 handles IoT stuff
 	);
-	Serial.println("Odometry Task created!");
+	Serial.println("Odometry Task created!\n\n");
 }
 
 
@@ -140,29 +140,26 @@ double read_wheel_encoders(float delta_time) {
 
 	// MPU6050
 bool init_mpu6050() {
-    Wire.begin();
-    Wire.setClock(400000); // 400kHz Fast Mode
-
-    // 1. Wake up MPU6050
+    // Waking up the MPU6050
     Wire.beginTransmission(MPU6050_ADDR);
     Wire.write(MPU6050_PWR_MGMT_1);
     Wire.write(0x00); // Clear sleep bit
-    Wire.endTransmission();
-    delay(100); // Give the sensor time to stabilize after waking
+    if(Wire.endTransmission()) { return false; }
+    vTaskDelay(pdMS_TO_TICKS(100)); // Give the sensor time to stabilize after waking
 
-    // 2. Configure Accelerometer range (e.g., +/- 2g)
+    // Configuring Accelerometer range (e.g., +/- 2g)
     Wire.beginTransmission(MPU6050_ADDR);
     Wire.write(0x1C); // ACCEL_CONFIG
     Wire.write(0x00); // 0x00 = +/- 2g
-    Wire.endTransmission();
+    if(Wire.endTransmission()) { return false; }
 
-    // 3. Configure Gyroscope range (e.g., +/- 250 deg/s)
+    // Configuring Gyroscope range (e.g., +/- 250 deg/s)
     Wire.beginTransmission(MPU6050_ADDR);
     Wire.write(0x1B); // GYRO_CONFIG
     Wire.write(0x00); // 0x00 = +/- 250 deg/s
-    Wire.endTransmission();
+    if(Wire.endTransmission()) { return false; }
 
-	delay(100); // Allow sensor to stabilize
+	vTaskDelay(pdMS_TO_TICKS(100)); // Allow sensor to stabilize
     return true;
 
 }
