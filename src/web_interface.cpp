@@ -31,7 +31,7 @@ pidModes.forEach(b=>b.onclick=()=>{let previousMode=pidForm.elements.mode.value;
 async function loadPidValues(){try{let r=await fetch('/api/tuning/status');if(!r.ok)throw Error('PID status request failed');let s=await r.json();pidValues.linear=[String(s.linear.kp),String(s.linear.ki)];pidValues.angular=[String(s.angular.kp),String(s.angular.ki)];pidForm.elements.kp.value=pidValues.linear[0];pidForm.elements.ki.value=pidValues.linear[1]}catch(e){msg.textContent='Could not load current PID values'}}
 loadPidValues();
 gyroCalibrationButton.onclick=async()=>{if(gyroCalibrationActive)return;gyroCalibrationActive=true;gyroCalibrationButton.disabled=true;gyroCalibrationButton.textContent='Calibrating...';gyroCalibrationStatus.textContent='Gyrometer calibration running...';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{let r=await fetch('/api/tuning/gyro',{method:'POST'}),j=await r.json();if(!r.ok)throw Error(j.error||'Gyrometer calibration failed');gyroCalibrationStatus.textContent=j.message}catch(e){gyroCalibrationStatus.textContent=e.message||'Connection failed'}finally{gyroCalibrationActive=false;gyroCalibrationButton.disabled=false;gyroCalibrationButton.textContent='Start gyrometer calibration'}};
-document.querySelectorAll('.direction input[type=checkbox]').forEach(s=>s.onchange=()=>{s.previousElementSibling.querySelector('b').textContent=s.checked?'Forward':'Backward';s.nextElementSibling.value=s.checked?'1':'0'});
+document.querySelectorAll('.direction input[type=checkbox]').forEach(s=>{const updateDirection=()=>{s.previousElementSibling.querySelector('b').textContent=s.checked?'Forward':'Backward';s.nextElementSibling.value=s.checked?'1':'-1'};s.onchange=updateDirection;updateDirection()});
 let activeForm=null;
 function run(form,ms){if(activeForm&&activeForm!==form){clearTimeout(activeForm.timer);activeForm.querySelector('.run').textContent='Replaced by another command';delete activeForm.dataset.running}let box=form.querySelector('.run');clearTimeout(form.timer);activeForm=form;form.dataset.running=1;box.hidden=false;box.textContent=`Accepted - timer active for ${Math.ceil(ms/1000)}s`;box.style.transition='none';box.style.backgroundSize='0 100%';box.offsetWidth;box.style.transition=`background-size ${ms}ms linear`;box.style.backgroundSize='100% 100%';form.timer=setTimeout(()=>{box.textContent='Duration complete';delete form.dataset.running;if(activeForm===form)activeForm=null},ms)}
 function stopRun(){if(!activeForm)return;clearTimeout(activeForm.timer);activeForm.querySelector('.run').textContent='Command no longer active';delete activeForm.dataset.running;activeForm=null}
@@ -144,24 +144,29 @@ void action_velocity(bool is_linear) {
 }
 
 void action_pwm() {
-	uint32_t pwm, leftDirection, rightDirection, duration;
+	uint32_t pwm, duration;
+	int8_t leftDirection, rightDirection;
+	const String leftDirectionArg = server.arg("left_direction");
+	const String rightDirectionArg = server.arg("right_direction");
 	if (!readUnsigned("pwm", 1023, pwm) ||
-		!readUnsigned("left_direction", 1, leftDirection) ||
-		!readUnsigned("right_direction", 1, rightDirection) ||
+		(leftDirectionArg != "1" && leftDirectionArg != "-1") ||
+		(rightDirectionArg != "1" && rightDirectionArg != "-1") ||
 		!readUnsigned("duration_ms", MAX_DURATION_MS, duration) ||
 		duration == 0) {
-		sendError("PWM must be 0-1023, directions 0/1, and duration 1-600000 ms.");
+		sendError("PWM must be 0-1023, directions -1/1, and duration 1-600000 ms.");
 		return;
 	}
-	pilot_state.drive.direction.left = static_cast<int8_t>(leftDirection);
-	pilot_state.drive.direction.right = static_cast<int8_t>(rightDirection);
+	leftDirection = static_cast<int8_t>(leftDirectionArg.toInt());
+	rightDirection = static_cast<int8_t>(rightDirectionArg.toInt());
+	pilot_state.drive.direction.left = leftDirection;
+	pilot_state.drive.direction.right = rightDirection;
 	pilot_state.timer.started = millis();
 	pilot_state.timer.duration = duration;
 	pilot_state.timedCommand = TimedCommandType::Pwm;
 
 	// Process to safe PWM
 	uint16_t pack_voltage_mv = pilot_state.telemetry.battery.cell1_mv + pilot_state.telemetry.battery.cell2_mv;
-	pilot_state.drive.pwm = convert_to_slow_decay(static_cast<uint16_t>(pwm), pack_voltage_mv);
+	pilot_state.drive.pwm = convert_to_fast_decay(static_cast<uint16_t>(pwm), pack_voltage_mv);
 
 	// Send to Queue and Message
 	BaseType_t queueResult = xQueueOverwrite(raw_drive, &pilot_state.drive);

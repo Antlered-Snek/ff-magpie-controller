@@ -39,6 +39,7 @@ void apply_serial_command(char *line);
 void read_serial_command();
 void expire_timed_command();
 void send_serial_telemetry();
+bool check_connection();
 
 
 // Task

@@ -24,7 +24,7 @@ void pilot_task(void *parameter) {
 		expire_timed_command();
 		xQueueReceive(telemetry_data, &pilot_state.telemetry, 0);
 
-		bool is_manually_piloted = (WiFi.softAPgetStationNum() > 0);
+		bool is_manually_piloted = check_connection();
 		if (is_manually_piloted) {
 			serialLength = 0;
 			serialOverflow = false;
@@ -84,7 +84,7 @@ void pilot_setup() {
 
 
 
-// Function Declarations
+// Function Definitions
 void apply_serial_command(char *line) {
 	char *firstEnd;
 	double linear = strtod(line, &firstEnd);
@@ -197,4 +197,18 @@ void send_serial_telemetry() {
 				   static_cast<unsigned>(telemetry.battery.cell1_mv),
 				   static_cast<unsigned>(telemetry.battery.cell2_mv),
 				   static_cast<unsigned>(telemetry.rangefinder.distance));
+}
+
+bool check_connection() {
+	static uint8_t previous_station_count = 0;
+	uint8_t station_count = WiFi.softAPgetStationNum();
+	
+	bool change_in_station_count = (station_count != previous_station_count);
+	if (change_in_station_count) {
+		if 		(station_count > previous_station_count) 	{ Serial.println("Pilot connected."); }
+		else if (station_count < previous_station_count) 	{ Serial.println("Pilot disconnected."); }
+		previous_station_count = station_count;
+	}
+
+	return (station_count > 0);
 }

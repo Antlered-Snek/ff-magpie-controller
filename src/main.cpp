@@ -23,11 +23,11 @@ void setup() {
 
 	// Task Setups
 	// batteryFailsafe_setup();
+	// rangefinder_setup();
 	pilot_setup();
-	controller_setup();
 	driver_setup();
 	odometry_setup();
-	// rangefinder_setup();
+	controller_setup();
 }
 
 void loop() { vTaskDelete(NULL); }

@@ -30,7 +30,8 @@ extern TaskHandle_t controller_xHandle;
 
 
 // Function Declarations
-inline uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
+uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
+uint16_t convert_to_fast_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
 void get_pid_constants(double *kp, double *ki, PID_ControlTarget target);
 void store_pid_constants(double kp, double ki, PID_ControlTarget target);
 
@@ -43,17 +44,6 @@ inline void emergency_stop_operation(uint8_t cell_number, uint16_t cell_voltage)
 
 
 // Function Definitions
-uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv) {
-	if (voltage_mv <= motor_max_voltage_mv) { return (1023 - original_10bit_pwm); }
-
-	// PWM throttling for an overvoltaged motor
-	uint16_t denominator	= voltage_mv;
-	uint16_t numerator		= original_10bit_pwm * motor_max_voltage_mv;
-	uint16_t new_10bit_pwm	= (numerator + denominator/2) / denominator;
-
-	return (1023 - new_10bit_pwm);
-}
-
 void emergency_stop_operation(uint8_t cell_number, uint16_t cell_voltage) {
 	pwm_output = 0;
 	update_motors(false, false);

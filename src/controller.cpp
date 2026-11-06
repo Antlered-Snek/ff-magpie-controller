@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "controller.h"
 #include "queue_interfaces.h"
+#include "pilot.h"
 
 
 TaskHandle_t controller_xHandle = NULL;
@@ -31,9 +32,9 @@ void controller_setup() {
 	Serial.println("     Desc: PID loop and Twist command processor\n");
 
 	// Setup Default Values
-	lidar.distance = 10000;	// Default of 10m
-	battery.cell1_mv = 3500;		// Default of 3.5V
-	battery.cell2_mv = 3500;		// Default of 3.5V
+	lidar.distance 	 = 10000;		// Default of 10m
+	battery.cell1_mv = 3800;		// Default of 3.8V
+	battery.cell2_mv = 3800;		// Default of 3.8V
 	arm.state = false;
 	Serial.println("> Defaults initialized...");
 
@@ -95,7 +96,9 @@ void controller_task(void *parameter) {
 		// PID Control
 		xQueueReceive(measured_twist, &velocity_input, 0);
 		xQueueReceive(desired_twist, &velocity_desired, 0);
-		compute_pid_and_update_motors();
+		if (pilot_state.timedCommand != TimedCommandType::Pwm) {
+			compute_pid_and_update_motors();
+		}
 
 		// Send Telemetry
 		Telemetry_Data sent;
@@ -117,6 +120,30 @@ void controller_task(void *parameter) {
 
 
 // Function Definitions
+uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv) {
+	if (voltage_mv <= motor_max_voltage_mv) { return (1023 - original_10bit_pwm); }
+
+	// PWM throttling for an overvoltaged motor
+	const uint32_t denominator	= voltage_mv;
+	const uint32_t numerator	= original_10bit_pwm * static_cast<uint32_t>(motor_max_voltage_mv);
+	const uint32_t new_pwm		= (numerator + denominator / 2) / denominator;
+
+	const uint16_t slow_decay_pwm = static_cast<uint16_t>(1023 - new_pwm);
+	return slow_decay_pwm;
+}
+
+uint16_t convert_to_fast_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv) {
+	if (voltage_mv <= motor_max_voltage_mv) { return original_10bit_pwm; }
+
+	// PWM throttling for an overvoltaged motor
+	const uint32_t denominator	= voltage_mv;
+	const uint32_t numerator	= original_10bit_pwm * static_cast<uint32_t>(motor_max_voltage_mv);
+	const uint32_t new_pwm		= (numerator + denominator / 2) / denominator;
+
+	const uint16_t fast_decay_pwm = static_cast<uint16_t>(new_pwm);
+	return fast_decay_pwm;
+}
+
 void get_pid_constants(double *kp, double *ki, PID_ControlTarget target) {
 	
 	// Choosing Either Linear or Angular
@@ -200,7 +227,7 @@ void compute_pid_and_update_motors () {
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent;
 	const double pre_converted_pwm = (is_turning || is_moving) ? fabs(pwm_output) : 0;	// Stops when going idle
-	sent.pwm = convert_to_slow_decay(pre_converted_pwm, pack_voltage_mv);
+	sent.pwm = convert_to_fast_decay(pre_converted_pwm, pack_voltage_mv);
 
 	if		(is_turning) {
 		sent.direction.left  = (velocity_desired.angular >= 0) ? 1 : -1;
