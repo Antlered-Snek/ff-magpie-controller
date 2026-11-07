@@ -10,6 +10,10 @@ const int MOT_L_1_PIN	= 26;			const int MOT_L_1_CHANNEL = 3;
 const int MOT_R_ENCODER = 35;
 const int MOT_L_ENCODER = 36;
 
+// Grabber
+const int ELECTROMAG_PIN = 19;
+const int SERVO_PIN		 = 18;
+
 // Serial1: Raspberry Pi 4
 const int SERIAL1_TX_PIN = 27;
 const int SERIAL1_RX_PIN = 14;

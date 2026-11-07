@@ -10,6 +10,7 @@
 #include "odometry.h"
 #include "pilot.h"
 #include "rangefinder.h"
+#include "grabber.h"
 
 
 void setup() {
@@ -28,6 +29,7 @@ void setup() {
 	driver_setup();
 	odometry_setup();
 	controller_setup();
+	grabber_setup();
 }
 
 void loop() { vTaskDelete(NULL); }

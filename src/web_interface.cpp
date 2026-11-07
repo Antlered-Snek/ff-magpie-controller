@@ -166,7 +166,8 @@ void action_pwm() {
 
 	// Process to safe PWM
 	uint16_t pack_voltage_mv = pilot_state.telemetry.battery.cell1_mv + pilot_state.telemetry.battery.cell2_mv;
-	pilot_state.drive.pwm = convert_to_fast_decay(static_cast<uint16_t>(pwm), pack_voltage_mv);
+	// pilot_state.drive.pwm = convert_to_fast_decay(static_cast<uint16_t>(pwm), pack_voltage_mv);
+	pilot_state.drive.pwm = static_cast<uint16_t>(pwm);
 
 	// Send to Queue and Message
 	BaseType_t queueResult = xQueueOverwrite(raw_drive, &pilot_state.drive);

@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include "driver.h"
 #include "pins.h"
-#include "queue_interfaces.h"
 
 
 // Task
@@ -18,12 +17,12 @@ void driver_setup() {
 	ledcSetup(MOT_L_1_CHANNEL, MOT_PWM_FREQ, MOT_PWM_RES);		ledcAttachPin(MOT_L_1_PIN, MOT_L_1_CHANNEL);
 	ledcSetup(MOT_R_0_CHANNEL, MOT_PWM_FREQ, MOT_PWM_RES);		ledcAttachPin(MOT_R_0_PIN, MOT_R_0_CHANNEL);
 	ledcSetup(MOT_R_1_CHANNEL, MOT_PWM_FREQ, MOT_PWM_RES);		ledcAttachPin(MOT_R_1_PIN, MOT_R_1_CHANNEL);
-	Serial.println("> PWM Channels and Pins initialized...");
 	ledcWrite(MOT_L_0_CHANNEL, 0);
 	ledcWrite(MOT_L_1_CHANNEL, 0);
 	ledcWrite(MOT_R_0_CHANNEL, 0);
 	ledcWrite(MOT_R_1_CHANNEL, 0);
-
+	Serial.println("> PWM Channels and Pins initialized...");
+	
 	// Task Creation
 	xTaskCreatePinnedToCore(
 		driver_task,			// Task Function

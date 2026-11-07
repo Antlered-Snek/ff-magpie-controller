@@ -227,7 +227,8 @@ void compute_pid_and_update_motors () {
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent;
 	const double pre_converted_pwm = (is_turning || is_moving) ? fabs(pwm_output) : 0;	// Stops when going idle
-	sent.pwm = convert_to_fast_decay(pre_converted_pwm, pack_voltage_mv);
+	// sent.pwm = convert_to_fast_decay(pre_converted_pwm, pack_voltage_mv);
+	sent.pwm = pre_converted_pwm;
 
 	if		(is_turning) {
 		sent.direction.left  = (velocity_desired.angular >= 0) ? 1 : -1;
