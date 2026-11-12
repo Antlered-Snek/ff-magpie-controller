@@ -47,8 +47,9 @@ typedef struct {
 } Telemetry_Data;
 
 struct EncoderState {
-	struct { uint32_t left, right; } pulses;
-	struct { uint32_t left, right; } previous_pulses;
+	struct { uint32_t left, right; } last_tick_us;
+	struct { uint32_t left, right; } time_between_ticks_us;
+	struct { bool left, right; } has_previous_tick;
 	struct { int8_t  left, right; } direction;
 	SemaphoreHandle_t modify;
 };
