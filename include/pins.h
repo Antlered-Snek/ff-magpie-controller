@@ -1,10 +1,10 @@
 #pragma once
 
 // Motors
-const int MOT_R_0_PIN	= 32;			const int MOT_R_0_CHANNEL = 0;
-const int MOT_R_1_PIN	= 33;			const int MOT_R_1_CHANNEL = 1;
-const int MOT_L_0_PIN	= 25;			const int MOT_L_0_CHANNEL = 2;
-const int MOT_L_1_PIN	= 26;			const int MOT_L_1_CHANNEL = 3;
+const int MOT_R_0_PIN	= 32;			const int MOT_R_0_CHANNEL = 4;
+const int MOT_R_1_PIN	= 33;			const int MOT_R_1_CHANNEL = 5;
+const int MOT_L_0_PIN	= 25;			const int MOT_L_0_CHANNEL = 6;
+const int MOT_L_1_PIN	= 26;			const int MOT_L_1_CHANNEL = 7;
 
 // Motor Encoder
 const int MOT_R_ENCODER = 35;

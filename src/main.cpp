@@ -23,7 +23,7 @@ void setup() {
 	initialize_queue_interfaces();
 
 	// Task Setups
-	// batteryFailsafe_setup();
+	batteryFailsafe_setup();
 	// rangefinder_setup();
 	pilot_setup();
 	driver_setup();

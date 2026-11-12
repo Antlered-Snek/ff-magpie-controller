@@ -37,21 +37,15 @@ void batteryFailsafe_task(void *parameter) {
 		if (length == SERIAL2_MSG_SIZE) {
 			// Safety check
 			const bool message_is_valid = (battery_msg[0] == 0xAA) and (battery_msg[1] == 0x55); 
-			if (!message_is_valid) {
-				Serial.print("Bit 0 : ");	Serial.println(battery_msg[0]);
-				Serial.print("Bit 1 : ");	Serial.println(battery_msg[0]);
-				Serial.print("Bit 2 : ");	Serial.println(battery_msg[0]);
-				Serial.print("Bit 3 : ");	Serial.println(battery_msg[0]);
-				Serial.print("Bit 4 : ");	Serial.println(battery_msg[0]);
-				Serial.print("Bit 5 : ");	Serial.println(battery_msg[0]);
-
-				continue;
-			}	// Reset if data is corrupted
+			if (!message_is_valid) { continue; }			// Reset if data is corrupted
 
 			// Processing (Low-Byte then High-Byte)
 			Battery_Voltage sent;
 			sent.cell1_mv = static_cast<uint16_t>(battery_msg[2] | (battery_msg[3] << 8));
             sent.cell2_mv = static_cast<uint16_t>(battery_msg[4] | (battery_msg[5] << 8));
+
+			const bool balance_lead_disconnected = (sent.cell1_mv == 0) and (sent.cell2_mv == 0); 
+			if (balance_lead_disconnected) { continue; }	// Reset if balance lead is disconnected for testing
 
 			// Send to "battery_voltage" Queue
 			xQueueOverwrite(battery_voltage, &sent);
