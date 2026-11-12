@@ -3,7 +3,6 @@
 #include <Preferences.h>
 
 #include "queue_interfaces.h"
-#include "pins.h"
 
 
 // Macros

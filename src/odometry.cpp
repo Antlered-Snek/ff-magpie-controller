@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "odometry.h"
+#include "pins.h"
 
 
 double gyro_z_offset = 0.0;
@@ -51,6 +52,8 @@ void odometry_setup() {
 	encoder.has_previous_tick.right = false;
 	encoder.direction.left  = 0;
 	encoder.direction.right = 0;
+	encoder.velocities.left  = 0.0;
+	encoder.velocities.right = 0.0;
 	Serial.println("> Encoder Object initialized...");
 	
 	if (!init_mpu6050()) {
@@ -159,8 +162,15 @@ double read_wheel_encoders() {
 	const double left_velocity	= (!left_is_stale)	? ( (METERS_PER_PULSE * 1000000.0 / left_period_us)	* left_direction  )	: 0.0;
 	const double right_velocity = (!right_is_stale)	? ( (METERS_PER_PULSE * 1000000.0 / right_period_us)* right_direction )	: 0.0;
 
+	// Safely store wheel velocities
+	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
+		encoder.velocities.left	 = left_velocity;
+		encoder.velocities.right = right_velocity;
+		xSemaphoreGive(encoder.modify);
+	}
+
 	// Return
-    float linear_velocity  = (right_velocity + left_velocity) / 2.0;	// Average Speed of both wheels
+    double linear_velocity  = (right_velocity + left_velocity) / 2.0;	// Average Speed of both wheels
 	return linear_velocity;
 }
 

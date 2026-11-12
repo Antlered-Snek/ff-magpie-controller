@@ -47,10 +47,11 @@ typedef struct {
 } Telemetry_Data;
 
 struct EncoderState {
-	struct { uint32_t left, right; } last_tick_us;
-	struct { uint32_t left, right; } time_between_ticks_us;
-	struct { bool left, right; } has_previous_tick;
-	struct { int8_t  left, right; } direction;
+	struct { uint32_t left, right;	} last_tick_us;
+	struct { uint32_t left, right;	} time_between_ticks_us;
+	struct { bool left, right;		} has_previous_tick;
+	struct { int8_t  left, right;	} direction;
+	struct { double left, right;	} velocities;
 	SemaphoreHandle_t modify;
 };
 extern EncoderState encoder;
