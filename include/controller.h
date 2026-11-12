@@ -36,7 +36,6 @@ void get_pid_constants(double *kp, double *ki, PID_ControlTarget target);
 void store_pid_constants(double kp, double ki, PID_ControlTarget target);
 
 // Process Wrappers
-void update_encoder_direction(Raw_Drive *sent);
 void compute_pid_and_update_motors();
 void update_motors(bool is_turning, bool is_moving);
 inline void emergency_stop_operation(uint8_t cell_number, uint16_t cell_voltage);

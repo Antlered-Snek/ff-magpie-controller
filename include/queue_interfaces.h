@@ -21,6 +21,8 @@ extern QueueHandle_t grab;
 	// Tuning
 extern QueueHandle_t telemetry_data;
 extern QueueHandle_t pid_update;
+extern QueueHandle_t cross_coupling;
+
 
 
 // Mailbox Formats
@@ -35,7 +37,7 @@ typedef struct {
 } PID_Constants;
 
 typedef struct {
-	struct { int8_t 	left, right; } direction;
+	struct { int8_t left, right; } direction;
 	u_int16_t pwm;
 } Raw_Drive;
 
@@ -66,6 +68,10 @@ typedef struct {
 	double kp, ki;
 } PID_Update;
 
+typedef struct {
+	double gain;
+} Cross_Coupling_Update;
+
 
 // Queue Setup
 inline void initialize_queue_interfaces() {
@@ -81,6 +87,7 @@ inline void initialize_queue_interfaces() {
 	desired_twist	= xQueueCreate(1, sizeof(Twist));
 	raw_drive		= xQueueCreate(1, sizeof(Raw_Drive));
 	grab			= xQueueCreate(1, sizeof(Grabber));
+	cross_coupling	= xQueueCreate(1, sizeof(Cross_Coupling_Update));
 
 	// Tuning
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));

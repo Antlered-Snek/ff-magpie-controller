@@ -6,6 +6,7 @@
 
 #include "queue_interfaces.h"
 #include "controller.h"
+#include "driver.h"
 #include <cstring>
 
 
@@ -26,6 +27,7 @@ struct PilotState {
 	Telemetry_Data telemetry{};
 	Raw_Drive drive{};
 	PID_Constants pid_constants{};
+	Cross_Coupling_Update cross_couple_constant{};
 	CommandTimer timer;
 	TimedCommandType timedCommand = TimedCommandType::None;
 };

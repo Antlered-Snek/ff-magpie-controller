@@ -2,8 +2,9 @@
 
 #include <Arduino.h>
 #include <WebServer.h>
-#include "pilot.h"
 
+#include "pilot.h"
+#include "odometry.h"
 
 
 
@@ -24,7 +25,8 @@ void sendError(const char *text);
 void action_telemetry();
 void action_velocity(bool is_linear);
 void action_pwm();
-void action_tuning();
+void action_tuning(bool save);
+void action_cross_coupling(bool save);
 void action_gyro_calibration();
 void action_grabber();
 

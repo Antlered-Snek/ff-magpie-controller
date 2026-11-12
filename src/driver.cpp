@@ -3,6 +3,8 @@
 #include "pins.h"
 
 
+double cross_couple_k = 0.0;
+
 // Task
 TaskHandle_t driver_xHandle = NULL;
 
@@ -23,15 +25,9 @@ void driver_setup() {
 	ledcWrite(MOT_R_0_CHANNEL, 0);
 	ledcWrite(MOT_R_1_CHANNEL, 0);
 	Serial.println("> PWM Channels and Pins initialized...");
-	// pinMode(MOT_L_0_PIN, OUTPUT);
-	// pinMode(MOT_L_1_PIN, OUTPUT);
-	// pinMode(MOT_R_0_PIN, OUTPUT);
-	// pinMode(MOT_R_1_PIN, OUTPUT);
-	// vTaskDelay(pdMS_TO_TICKS(100));
-	// digitalWrite(MOT_L_0_PIN, LOW);
-	// digitalWrite(MOT_L_1_PIN, LOW);
-	// digitalWrite(MOT_R_0_PIN, LOW);
-	// digitalWrite(MOT_R_1_PIN, LOW);
+
+	cross_couple_k = get_cross_couple_constant();
+	Serial.println("> Cross coupling constant initialized...");
 
 	// Task Creation
 	xTaskCreatePinnedToCore(
@@ -50,16 +46,32 @@ void driver_task(void *paramater) {
 	while(true) {
 		// Accept raw_drive queue
 		Raw_Drive pwm_command;
+		Cross_Coupling_Update new_k;
 		xQueueReceive(raw_drive, &pwm_command, portMAX_DELAY);		// Wait Indefinitely until a new command is received
-		// drive_motor_raw_slow_decay(pwm_command);
+		
+		// Update cross_couple constant if it exists
+		if (xQueueReceive(cross_coupling, &new_k, 0) == pdPASS) {
+			cross_couple_k = new_k.gain;
+		}
+		
+		// Drive motor
+		update_encoder_direction(&pwm_command);
 		drive_motor_raw_fast_decay(pwm_command);
-		Serial.printf("Safety-converted PWM command: %d\n", pwm_command.pwm);
+		Serial.printf("Received PWM command: %d\n", pwm_command.pwm);
 	}
 }
 
 
 
 // Function Definitions
+void update_encoder_direction(const Raw_Drive *command) {
+	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
+		encoder.direction.right = command->direction.right;
+		encoder.direction.left  = command->direction.left;
+		xSemaphoreGive(encoder.modify);
+	}
+}
+
 void drive_motor_raw_slow_decay(Raw_Drive input) {
 	// Using Slow-Decay on DRV8833
 	static const int PWM_HIGH = 1023;
@@ -112,7 +124,6 @@ void drive_motor_raw_fast_decay(Raw_Drive input) {
 	}
 
 	// Cross-coupling
-	static const double K = 0.01;
 	double left_speed = 0.0;
 	double right_speed = 0.0;
 
@@ -129,10 +140,9 @@ void drive_motor_raw_fast_decay(Raw_Drive input) {
 	const double speed_error = left_magnitude - right_magnitude;
 
 	// Set PWM
-	uint16_t left_pwm  = input.pwm - static_cast<int>(K * speed_error);
-	uint16_t right_pwm = input.pwm + static_cast<int>(K * speed_error);
-	left_pwm  = constrain(left_pwm , 0, 1023);
-	right_pwm = constrain(right_pwm, 0, 1023);
+	const double correction = cross_couple_k * speed_error;
+	const uint16_t left_pwm  = clamp_pwm(input.pwm - correction);
+	const uint16_t right_pwm = clamp_pwm(input.pwm + correction);
 
 	// Right Motor
 	if (input.direction.right == 1) {
@@ -153,4 +163,20 @@ void drive_motor_raw_fast_decay(Raw_Drive input) {
 		ledcWrite(MOT_L_0_CHANNEL, 0);
 		ledcWrite(MOT_L_1_CHANNEL, left_pwm);
 	}
+}
+
+double get_cross_couple_constant() {
+	double result;
+	Preferences preferences;
+	preferences.begin("cross-couple", true);
+	if (preferences.isKey("k"))	{ result = preferences.getDouble("k"); }
+	else						{ result = 0.00; }	// Default Value
+	return result;
+}
+
+void store_cross_couple_constant(double k) {
+	Preferences preferences;
+	preferences.begin("cross-couple", false);
+	preferences.putDouble("k", k);
+	preferences.end();
 }

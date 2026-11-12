@@ -32,6 +32,7 @@ void odometry_task(void *parameter) {
 		// Debug / Send
 		xQueueOverwrite(measured_twist, &sent);
 		// Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG);
+		Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right);
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -239,7 +240,8 @@ void calibrate_gyro_z() {
 double get_gyro_calibration() {
 	double result;
 	Preferences preferences;
+	preferences.begin("mpu6050", true);
 	if (preferences.isKey("gyro_z_offset"))	{ result = preferences.getDouble("gyro_z_offset"); }
-	else									{ result = 0.00; }
+	else									{ result = 0.00; }	// Default Value
 	return result;
 }

@@ -96,9 +96,7 @@ void controller_task(void *parameter) {
 		// PID Control
 		xQueueReceive(measured_twist, &velocity_input, 0);
 		xQueueReceive(desired_twist, &velocity_desired, 0);
-		if (pilot_state.timedCommand != TimedCommandType::Pwm) {
-			compute_pid_and_update_motors();
-		}
+		if (pilot_state.timedCommand != TimedCommandType::Pwm) { compute_pid_and_update_motors(); }
 
 		// Send Telemetry
 		Telemetry_Data sent;
@@ -180,15 +178,9 @@ void store_pid_constants(double kp, double ki, PID_ControlTarget target) {
 
 
 
-// Process Wrappers
-void update_encoder_direction(Raw_Drive *sent) {
-	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		encoder.direction.right = sent->direction.right;
-		encoder.direction.left  = sent->direction.left;
-		xSemaphoreGive(encoder.modify);
-	}
-}
 
+
+// Process Wrappers
 void compute_pid_and_update_motors () {
 	// Persistent Variables
 	static bool rover_is_idle = true;

@@ -50,9 +50,10 @@ void pilot_setup() {
 	// Getting PID Constants
 	get_pid_constants(&pilot_state.pid_constants.linear.kp , &pilot_state.pid_constants.linear.ki , PID_ControlTarget::Linear );
 	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki, PID_ControlTarget::Angular);
+	pilot_state.cross_couple_constant.gain = get_cross_couple_constant();
 	pilot_state.drive.direction.left  = 0;
 	pilot_state.drive.direction.right = 0;
-	Serial.println("> PID Constants acquired from memory...");
+	Serial.println("> PID constants and Cross-Coupling gain acquired from memory...");
 
 	// Access Point Setup
 	WiFi.mode(WIFI_AP);
@@ -110,21 +111,16 @@ void apply_serial_command(char *line) {
 	*end = '\0';
 
 	bool grabberState;
-	if (strcmp(stateValue, "1") == 0 || strcasecmp(stateValue, "true") == 0) {
-		grabberState = true;
-	} else if (strcmp(stateValue, "0") == 0 ||
-			   strcasecmp(stateValue, "false") == 0) {
-		grabberState = false;
-	} else {
-		return;
-	}
+	if 		(strcmp(stateValue, "1") == 0 || strcasecmp(stateValue, "true")  == 0)	{ grabberState = true; }
+	else if (strcmp(stateValue, "0") == 0 || strcasecmp(stateValue, "false") == 0)	{ grabberState = false; }
+	else { return; }
 
 	// Update Data
-	pilot_state.move.linear = linear;
-	pilot_state.move.angular = angular;
-	pilot_state.grabber.state = grabberState;
-	BaseType_t twistQueueResult = xQueueOverwrite(desired_twist, &pilot_state.move);
-	BaseType_t grabQueueResult = xQueueOverwrite(grab, &pilot_state.grabber);
+	pilot_state.move.linear		= linear;
+	pilot_state.move.angular	= angular;
+	pilot_state.grabber.state	= grabberState;
+	BaseType_t twistQueueResult	= xQueueOverwrite(desired_twist, &pilot_state.move);
+	BaseType_t grabQueueResult	= xQueueOverwrite(grab, &pilot_state.grabber);
 
 	// Debug only: report accepted Serial1 values and whether both queues were updated.
 	Serial.printf(
