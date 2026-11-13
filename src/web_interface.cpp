@@ -17,7 +17,7 @@ const char PAGE[] PROGMEM =
 <section id="lin"><form action="/api/velocity/linear"><label>Linear velocity<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send linear command</button><div class="run" hidden></div></form></section>
 <section id="ang" hidden><form action="/api/velocity/angular"><label>Angular velocity<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send angular command</button><div class="run" hidden></div></form></section>
 <section id="pwm" hidden><form action="/api/pwm"><label>Shared PWM speed (0-1023)<input name="pwm" type="number" min="0" max="1023" required></label><label class="direction"><span>Left direction: <b>Forward</b></span><input type="checkbox" checked><input name="left_direction" type="hidden" value="1"></label><label class="direction"><span>Right direction: <b>Forward</b></span><input type="checkbox" checked><input name="right_direction" type="hidden" value="1"></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send PWM command</button><div class="run" hidden></div></form></section>
-<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><div class="cross-coupling"><h2>Wheel-speed balance</h2><p>Cross-coupling gain K adjusts motor PWM to reduce the difference in wheel-speed magnitude.</p><form id="cross-coupling-form" action="/api/tuning/cross-coupling"><label>Cross-coupling gain K<input name="gain" type="number" min="0" max="10000" step="any" required></label><button>Update gain</button><button type="button" id="save-cross-coupling">Save gain</button></form></div><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
+<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><div class="cross-coupling"><h2>Wheel-speed balance</h2><p>Cross-coupling gain K adjusts motor PWM to reduce the difference in wheel-speed magnitude.</p><form id="cross-coupling-form" action="/api/tuning/cross-coupling"><label>Cross-coupling gain K<input name="gain" type="number" min="-100" max="100" step="any" required></label><button>Update gain</button><button type="button" id="save-cross-coupling">Save gain</button></form></div><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
 <script>
 const buttons=[...document.querySelectorAll('nav button')],msg=document.querySelector('#msg');
 const gyroCalibrationButton=document.querySelector('#gyro-calibrate'),gyroCalibrationStatus=document.querySelector('#gyro-calibration-status');let gyroCalibrationActive=false;
@@ -219,9 +219,9 @@ void action_tuning(bool save) {
 
 void action_cross_coupling(bool save) {
 	double gain;
-	const bool invalid_gain = !readDouble("gain", gain) || gain < 0.0 || gain > 100.0;
+	const bool invalid_gain = !readDouble("gain", gain) || gain < -100.0 || gain > 100.0;
 	if (invalid_gain) {
-		sendError("Enter a finite cross-coupling gain from 0 to 100.");
+		sendError("Enter a finite cross-coupling gain from -100 to 100.");
 		return;
 	}
 
@@ -284,9 +284,9 @@ void action_telemetry() {
 	// Send JSON
 	char json[192];
 	snprintf(json, sizeof(json),
-			 "{\"linear_velocity\":%.7g,\"angular_velocity\":%.7g,"
-			 "\"grabber_state\":%s,\"battery_voltage\":%.2f,"
-			 "\"cell1\":%.2f,\"cell2\":%.2f}",
+			 "{\"linear_velocity\":%.7g m/s,\"angular_velocity\":%.7g deg/s,"
+			 "\"grabber_state\":%s,\"battery_voltage\":%.2f V,"
+			 "\"cell1\":%.2f V,\"cell2\":%.2f V}",
 			 static_cast<double>(pilot_state.telemetry.move.linear),
 			 static_cast<double>(pilot_state.telemetry.move.angular),
 			 pilot_state.telemetry.grabber.state ? "true" : "false",

@@ -41,7 +41,7 @@ void odometry_task(void *parameter) {
 		// Debug Options
 		// DEBUG_ENCODERS;
 		// DEBUG_VELOCITY;
-		DEBUG_LINEAR_VELOCITY;
+		// DEBUG_LINEAR_VELOCITY;
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );

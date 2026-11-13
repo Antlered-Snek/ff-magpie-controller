@@ -50,6 +50,7 @@ void driver_task(void *paramater) {
 	// Variables
 	Raw_Drive pwm_command{};
 	Cross_Coupling_Update new_k{};
+	uint16_t left_pwm, right_pwm;
 
 	while(true) {
 		// Receive queues
@@ -58,10 +59,15 @@ void driver_task(void *paramater) {
 		
 		// Run if updates are needed
 		if (update_k  ) { cross_couple_k = new_k.gain; }
-		if (update_pwm) { update_encoder_direction(&pwm_command); Serial.printf("Received PWM command: %d\n", pwm_command.pwm); }
+		if (update_pwm) {
+			update_encoder_direction(&pwm_command);
+			left_pwm  = pwm_command.pwm;
+			right_pwm = pwm_command.pwm;
+			Serial.printf("Received PWM command: %d\n", pwm_command.pwm);
+		}
 		
 		// Drive motor every loop
-		drive_motor_raw_fast_decay(pwm_command);
+		drive_motor_raw_fast_decay(&left_pwm, &right_pwm, pwm_command);
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -79,79 +85,47 @@ void update_encoder_direction(const Raw_Drive *command) {
 	}
 }
 
-void drive_motor_raw_slow_decay(Raw_Drive input) {
-	// Using Slow-Decay on DRV8833
-	static const int PWM_HIGH = 1023;
-
-	// Stopping
-	const bool will_stop = (input.direction.left == 0) && (input.direction.right == 0);
-	if (will_stop) {
-		ledcWrite(MOT_R_0_CHANNEL, 0);
-		ledcWrite(MOT_R_1_CHANNEL, 0);
-		ledcWrite(MOT_L_0_CHANNEL, 0);
-		ledcWrite(MOT_L_1_CHANNEL, 0);
-		return;
-	}
-
-	// Right Motor
-	if (input.direction.right == 1) {
-		ledcWrite(MOT_R_0_CHANNEL, PWM_HIGH);
-		ledcWrite(MOT_R_1_CHANNEL, input.pwm);
-	}
-	else {
-		ledcWrite(MOT_R_0_CHANNEL, input.pwm);
-		ledcWrite(MOT_R_1_CHANNEL, PWM_HIGH);
-	}
-
-	// Left Motor
-	if (input.direction.left == 1) {
-		ledcWrite(MOT_L_0_CHANNEL, PWM_HIGH);
-		ledcWrite(MOT_L_1_CHANNEL, input.pwm);
-	}
-	else {
-		ledcWrite(MOT_L_0_CHANNEL, input.pwm);
-		ledcWrite(MOT_L_1_CHANNEL, PWM_HIGH);
-	}
-}
-
-void drive_motor_raw_fast_decay(Raw_Drive input) {
+void drive_motor_raw_fast_decay(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input) {
 	// Using Fast-Decay on DRV8833
 		// static const int PWM_LOW = 0;
 		// static const int PWM_MAX = 1023;
 
 	// Stopping
+	static bool was_moving = false;
 	const bool will_stop = (input.direction.left == 0) && (input.direction.right == 0);
-	if (will_stop) {
+	if (will_stop && was_moving) {
 		ledcWrite(MOT_R_0_CHANNEL, 0);
 		ledcWrite(MOT_R_1_CHANNEL, 0);
 		ledcWrite(MOT_L_0_CHANNEL, 0);
 		ledcWrite(MOT_L_1_CHANNEL, 0);
 		Serial.println("Stop!");
+		was_moving = false;
 		return;
 	}
+	else if ( will_stop && !was_moving)	{ return; }
+	else if (!will_stop && !was_moving)	{ was_moving = true; }
 
 	// Cross-Coupling
-	uint16_t left_pwm, right_pwm;
-	calculate_cross_couple(&left_pwm, &right_pwm, input);
+	calculate_cross_couple(left_pwm, right_pwm, input);
 
 	// Right Motor
 	if (input.direction.right == 1) {
-		ledcWrite(MOT_R_0_CHANNEL, right_pwm);
+		ledcWrite(MOT_R_0_CHANNEL, *right_pwm);
 		ledcWrite(MOT_R_1_CHANNEL, 0);
 	}
 	else {
 		ledcWrite(MOT_R_0_CHANNEL, 0);
-		ledcWrite(MOT_R_1_CHANNEL, right_pwm);
+		ledcWrite(MOT_R_1_CHANNEL, *right_pwm);
 	}
 
 	// Left Motor
 	if (input.direction.left == 1) {
-		ledcWrite(MOT_L_0_CHANNEL, left_pwm);
+		ledcWrite(MOT_L_0_CHANNEL, *left_pwm);
 		ledcWrite(MOT_L_1_CHANNEL, 0);
 	}
 	else {
 		ledcWrite(MOT_L_0_CHANNEL, 0);
-		ledcWrite(MOT_L_1_CHANNEL, left_pwm);
+		ledcWrite(MOT_L_1_CHANNEL, *left_pwm);
 	}
 }
 
@@ -192,4 +166,14 @@ void calculate_cross_couple(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive i
 	const double correction = cross_couple_k * speed_error;
 	*left_pwm  = clamp_pwm(input.pwm - correction);
 	*right_pwm = clamp_pwm(input.pwm + correction);
+
+	// Debug
+	const  int prescaler = 5;
+	static int counter   = 0;
+	if (counter >= prescaler) {
+		counter = 0;
+		Serial.printf("Left PWM: %4d         Right PWM: %4d\n", *left_pwm, *right_pwm);
+	}
+	else { counter++; }
+	
 }
