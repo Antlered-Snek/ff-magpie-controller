@@ -43,21 +43,28 @@ void driver_setup() {
 }
 
 void driver_task(void *paramater) {
+	// Time
+	static constexpr TickType_t xFrequency = pdMS_TO_TICKS(20);     // Consistent 50Hz, 20ms every loop
+	static TickType_t xLastWakeTime = xTaskGetTickCount();
+
+	// Variables
+	Raw_Drive pwm_command{};
+	Cross_Coupling_Update new_k{};
+
 	while(true) {
-		// Accept raw_drive queue
-		Raw_Drive pwm_command;
-		Cross_Coupling_Update new_k;
-		xQueueReceive(raw_drive, &pwm_command, portMAX_DELAY);		// Wait Indefinitely until a new command is received
+		// Receive queues
+		const bool update_pwm	= (xQueueReceive(raw_drive, &pwm_command, 0) == pdPASS);
+		const bool update_k		= (xQueueReceive(cross_coupling, &new_k, 0)  == pdPASS);
 		
-		// Update cross_couple constant if it exists
-		if (xQueueReceive(cross_coupling, &new_k, 0) == pdPASS) {
-			cross_couple_k = new_k.gain;
-		}
+		// Run if updates are needed
+		if (update_k  ) { cross_couple_k = new_k.gain; }
+		if (update_pwm) { update_encoder_direction(&pwm_command); Serial.printf("Received PWM command: %d\n", pwm_command.pwm); }
 		
-		// Drive motor
-		update_encoder_direction(&pwm_command);
+		// Drive motor every loop
 		drive_motor_raw_fast_decay(pwm_command);
-		Serial.printf("Received PWM command: %d\n", pwm_command.pwm);
+
+		// Fixed Delay
+		vTaskDelayUntil( &xLastWakeTime, xFrequency );
 	}
 }
 
@@ -123,26 +130,9 @@ void drive_motor_raw_fast_decay(Raw_Drive input) {
 		return;
 	}
 
-	// Cross-coupling
-	double left_speed = 0.0;
-	double right_speed = 0.0;
-
-	// Read velocity
-	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		left_speed  = encoder.velocities.left;
-		right_speed = encoder.velocities.right;
-		xSemaphoreGive(encoder.modify);
-	}
-
-	// Calculate Velocity Error
-	const double left_magnitude  = (left_speed < 0.0)  ? -left_speed  : left_speed;
-	const double right_magnitude = (right_speed < 0.0) ? -right_speed : right_speed;
-	const double speed_error = left_magnitude - right_magnitude;
-
-	// Set PWM
-	const double correction = cross_couple_k * speed_error;
-	const uint16_t left_pwm  = clamp_pwm(input.pwm - correction);
-	const uint16_t right_pwm = clamp_pwm(input.pwm + correction);
+	// Cross-Coupling
+	uint16_t left_pwm, right_pwm;
+	calculate_cross_couple(&left_pwm, &right_pwm, input);
 
 	// Right Motor
 	if (input.direction.right == 1) {
@@ -179,4 +169,27 @@ void store_cross_couple_constant(double k) {
 	preferences.begin("cross-couple", false);
 	preferences.putDouble("k", k);
 	preferences.end();
+}
+
+void calculate_cross_couple(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input) {
+	
+	static double left_speed  = 0.0;
+	static double right_speed = 0.0;
+
+	// Read velocity
+	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
+		left_speed  = encoder.velocities.left;
+		right_speed = encoder.velocities.right;
+		xSemaphoreGive(encoder.modify);
+	}
+
+	// Calculate Velocity Error
+	const double left_magnitude  = ( left_speed < 0.0) ? -left_speed  : left_speed;
+	const double right_magnitude = (right_speed < 0.0) ? -right_speed : right_speed;
+	const double speed_error = left_magnitude - right_magnitude;
+
+	// Set PWM
+	const double correction = cross_couple_k * speed_error;
+	*left_pwm  = clamp_pwm(input.pwm - correction);
+	*right_pwm = clamp_pwm(input.pwm + correction);
 }

@@ -7,6 +7,11 @@
 #include "pins.h"
 
 
+#define DEBUG_ENCODERS			Serial.printf("Encoder Ticks    |    Left: %6d ticks   Right: %6d ticks\n", encoder.pulses.left, encoder.pulses.right)
+#define DEBUG_VELOCITY 			Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG)
+#define DEBUG_LINEAR_VELOCITY 	Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right)
+
+
 double gyro_z_offset = 0.0;
 TaskHandle_t odometry_xHandle = NULL;
 
@@ -30,11 +35,13 @@ void odometry_task(void *parameter) {
 		// sent.angular = (ODOM_MULT * sent.angular) + (GYRO_MULT * gyro_angular);
 
 		
-		// Debug / Send
+		// Send Measurement
 		xQueueOverwrite(measured_twist, &sent);
-		// Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG);
-		// Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right);
-		Serial.printf("Encoder Ticks    |    Left: %6d ticks   Right: %6d ticks\n", encoder.pulses.left, encoder.pulses.right);
+
+		// Debug Options
+		// DEBUG_ENCODERS;
+		// DEBUG_VELOCITY;
+		DEBUG_LINEAR_VELOCITY;
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );

@@ -19,6 +19,7 @@ void drive_motor_raw_fast_decay(Raw_Drive input);
 void update_encoder_direction(const Raw_Drive *command);
 double get_cross_couple_constant();
 void store_cross_couple_constant(double k);
+void calculate_cross_couple(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input);
 inline uint16_t clamp_pwm(double value);
 
 
