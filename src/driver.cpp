@@ -168,11 +168,14 @@ void calculate_cross_couple(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive i
 	*right_pwm = clamp_pwm(input.pwm + correction);
 
 	// Debug
-	const  int prescaler = 5;
+	const  int prescaler = 3;
 	static int counter   = 0;
 	if (counter >= prescaler) {
 		counter = 0;
-		Serial.printf("Left PWM: %4d         Right PWM: %4d\n", *left_pwm, *right_pwm);
+		Serial.printf("Left: %4.2fm/s | %4d    //    Right PWM: %4.2fm/s | %4d\n",
+			encoder.velocities.left , *left_pwm,
+			encoder.velocities.right, *right_pwm
+		);
 	}
 	else { counter++; }
 	

@@ -27,7 +27,7 @@ void odometry_task(void *parameter) {
 		// Read Data
 		Twist sent;
 		sent.angular = read_gyro_z_rads();
-		sent.linear  = read_wheel_encoders_filtered(delta_time);
+		sent.linear  = read_wheel_encoders(delta_time);
 		
 		// Complementary Filter on Angular Velocity
 		// static constexpr float GYRO_MULT = 0.2;
@@ -143,15 +143,21 @@ double read_wheel_encoders(float delta_time) {
 	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction ) / delta_time;
 	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction) / delta_time;
 
+	const double alpha = 0.2;
+	static double filtered_left_velocity  = 0.0;
+	static double filtered_right_velocity = 0.0;
+	filtered_left_velocity	+= alpha * (left_velocity  - filtered_left_velocity);
+	filtered_right_velocity	+= alpha * (right_velocity - filtered_right_velocity);
+
 	// Safely store wheel velocities
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		encoder.velocities.left	 = left_velocity;
-		encoder.velocities.right = right_velocity;
+		encoder.velocities.left	 = filtered_left_velocity;
+		encoder.velocities.right = filtered_right_velocity;
 		xSemaphoreGive(encoder.modify);
 	}
 
 	// Return
-    double linear_velocity  = (right_velocity + left_velocity) / 2.0;	// Average Speed of both wheels
+    double linear_velocity  = (filtered_right_velocity + filtered_left_velocity) / 2.0;
 	return linear_velocity;
 }
 

@@ -30,7 +30,6 @@ extern TaskHandle_t odometry_xHandle;
 // Function Declarations
 	// Wheel Encoders
 double read_wheel_encoders(float delta_time);
-inline double read_wheel_encoders_filtered(float delta_time);
 void IRAM_ATTR right_encoder_ISR();
 void IRAM_ATTR  left_encoder_ISR();
 	// MPU6050
@@ -45,13 +44,6 @@ double get_gyro_calibration();
 
 
 // Function Definition
-double read_wheel_encoders_filtered(float delta_time) {
-	static double filtered_wheel_speed = 0.0;
-	double wheel_speed = read_wheel_encoders(delta_time);
-	filtered_wheel_speed += WHEEL_SPEED_FILTER_ALPHA * (wheel_speed - filtered_wheel_speed);
-	return filtered_wheel_speed;
-}
-
 double read_gyro_z_filtered_raw() {
 	static double filtered_gyro_z_raw = 0.0;
     double gyro_z = read_gyro_z_raw();
