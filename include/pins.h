@@ -7,7 +7,7 @@ const int MOT_L_0_PIN	= 25;			const int MOT_L_0_CHANNEL = 6;
 const int MOT_L_1_PIN	= 26;			const int MOT_L_1_CHANNEL = 7;
 
 // Motor Encoder
-const int MOT_R_ENCODER = 35;
+const int MOT_R_ENCODER = 39;
 const int MOT_L_ENCODER = 36;
 
 // Grabber

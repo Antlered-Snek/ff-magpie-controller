@@ -16,12 +16,13 @@ void odometry_task(void *parameter) {
 	// Time
 	static constexpr TickType_t xFrequency = pdMS_TO_TICKS(20);     // Consistent 50Hz, 20ms every loop
 	static TickType_t xLastWakeTime = xTaskGetTickCount();
+	const double delta_time = 0.02;
 
 	while (true) {
 		// Read Data
 		Twist sent;
 		sent.angular = read_gyro_z_rads();
-		sent.linear  = read_wheel_encoders_filtered();
+		sent.linear  = read_wheel_encoders_filtered(delta_time);
 		
 		// Complementary Filter on Angular Velocity
 		// static constexpr float GYRO_MULT = 0.2;
@@ -32,7 +33,8 @@ void odometry_task(void *parameter) {
 		// Debug / Send
 		xQueueOverwrite(measured_twist, &sent);
 		// Serial.printf("Linear Velocity: %6.2fm/s        Angular Velocity: %6.2fdeg/s\n", sent.linear, sent.angular*RAD_TO_DEG);
-		Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right);
+		// Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right);
+		Serial.printf("Encoder Ticks    |    Left: %6d ticks   Right: %6d ticks\n", encoder.pulses.left, encoder.pulses.right);
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -45,12 +47,10 @@ void odometry_setup() {
 	Serial.println("     Desc: Twist measurement through Wheel Encoders and MPU6050\n");
 
     // Setup Struct
-	encoder.last_tick_us.left  = 0;
-	encoder.last_tick_us.right = 0;
-	encoder.time_between_ticks_us.left  = 0;
-	encoder.time_between_ticks_us.right = 0;
-	encoder.has_previous_tick.left  = false;
-	encoder.has_previous_tick.right = false;
+	encoder.pulses.left = 0;
+	encoder.pulses.right = 0;
+	encoder.previous_pulses.left = 0;
+	encoder.previous_pulses.right = 0;
 	encoder.direction.left  = 0;
 	encoder.direction.right = 0;
 	encoder.velocities.left  = 0.0;
@@ -83,7 +83,7 @@ void odometry_setup() {
 		NULL,						// Parameters
 		1,							// Priority (always set to 1 unless you know what ur doing)
 		&odometry_xHandle,			// Task handle
-		1							// Either Core 1 or 0, usually Core 0 handles IoT stuff
+		0							// Core 0 : ISR heavy
 	);
 	Serial.println("Odometry Task created!\n\n");
 }
@@ -104,29 +104,10 @@ void odometry_setup() {
 
 // Function Definitions
 	// Wheel Encoders
-void IRAM_ATTR right_encoder_ISR() {
-	const uint32_t now_us = micros();
-	portENTER_CRITICAL_ISR(&encoder_mux);
-	if (encoder.has_previous_tick.right) {
-		encoder.time_between_ticks_us.right = now_us - encoder.last_tick_us.right;
-	}
-	encoder.last_tick_us.right = now_us;
-	encoder.has_previous_tick.right = true;
-	portEXIT_CRITICAL_ISR(&encoder_mux);
-}
+void IRAM_ATTR right_encoder_ISR() { ++encoder.pulses.right; }
+void IRAM_ATTR left_encoder_ISR()  { ++encoder.pulses.left;  }
 
-void IRAM_ATTR left_encoder_ISR() {
-	const uint32_t now_us = micros();
-	portENTER_CRITICAL_ISR(&encoder_mux);
-	if (encoder.has_previous_tick.left) {
-		encoder.time_between_ticks_us.left = now_us - encoder.last_tick_us.left;
-	}
-	encoder.last_tick_us.left = now_us;
-	encoder.has_previous_tick.left = true;
-	portEXIT_CRITICAL_ISR(&encoder_mux);
-}
-
-double read_wheel_encoders() {
+double read_wheel_encoders(float delta_time) {
 	// Safely read wheel direction
 	int8_t right_direction = 0;
 	int8_t  left_direction = 0;
@@ -136,32 +117,24 @@ double read_wheel_encoders() {
 		xSemaphoreGive(encoder.modify);
 	}
 
-	// Safely read encoder timing
+	// Safely read encoder pulse counts
 	portENTER_CRITICAL(&encoder_mux);
-	const uint32_t left_tick_us		= encoder.last_tick_us.left;
-	const uint32_t right_tick_us	= encoder.last_tick_us.right;
-	const uint32_t left_period_us	= encoder.time_between_ticks_us.left;
-	const uint32_t right_period_us	= encoder.time_between_ticks_us.right;
-	
-	const bool  left_has_period = encoder.has_previous_tick.left  && ( left_period_us > 0);
-	const bool right_has_period = encoder.has_previous_tick.right && (right_period_us > 0);
-	
-	const uint32_t now_us = micros();
+	const uint32_t total_left_pulses  = encoder.pulses.left;
+	const uint32_t total_right_pulses = encoder.pulses.right;
 	portEXIT_CRITICAL(&encoder_mux);
+
+	const uint32_t left_pulses = total_left_pulses - encoder.previous_pulses.left;
+	const uint32_t right_pulses = total_right_pulses - encoder.previous_pulses.right;
+	encoder.previous_pulses.left = total_left_pulses;
+	encoder.previous_pulses.right = total_right_pulses;
 
     // Wheel Constants (Modify for different wheels)
 	static constexpr float diameter = 0.065;		// Meters
 	static constexpr float pulses_per_revolution = 20;	
 	static constexpr float METERS_PER_PULSE = PI * diameter / pulses_per_revolution;
-    
-	// Estimate each wheel's speed from the interval between ticks.
-	const uint32_t left_age_us  = now_us - left_tick_us;
-	const uint32_t right_age_us = now_us - right_tick_us;
-	
-	const bool left_is_stale	= (!left_has_period)	|| (left_age_us > static_cast<uint64_t>(2) * left_period_us);
-	const bool right_is_stale	= (!right_has_period)	|| (right_age_us > static_cast<uint64_t>(2) * right_period_us);
-	const double left_velocity	= (!left_is_stale)	? ( (METERS_PER_PULSE * 1000000.0 / left_period_us)	* left_direction  )	: 0.0;
-	const double right_velocity = (!right_is_stale)	? ( (METERS_PER_PULSE * 1000000.0 / right_period_us)* right_direction )	: 0.0;
+
+	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction ) / delta_time;
+	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction) / delta_time;
 
 	// Safely store wheel velocities
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
