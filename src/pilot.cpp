@@ -8,34 +8,38 @@
 TaskHandle_t pilot_xHandle = NULL;
 
 
-// Variables
-PilotState pilot_state{};
-constexpr char AP_SSID[] 		= "Magpie-Tuning";
-constexpr char AP_PASSWORD[]	= "magpie1234";
+// Serial Input Variables
 char serialBuffer[64];
 size_t serialLength = 0;
 bool serialOverflow = false;
-
+PilotState pilot_state{};		// Object containing everything the Pilot did
 
 
 // Task Functions
 void pilot_task(void *parameter) {
 	while (true) {
+		// Receive Telemetry, etc every loop
 		expire_timed_command();
 		xQueueReceive(telemetry_data, &pilot_state.telemetry, 0);
 
-		bool is_manually_piloted = check_connection();
-		if (is_manually_piloted) {
+		// Constants
+		const bool is_manually_piloted = check_connection();
+		const bool is_autonomous = true;
+		
+		// Mode of Operation
+		if	(is_manually_piloted) {
 			serialLength = 0;
 			serialOverflow = false;
 			while (Serial1.available()) { Serial1.read(); }
 			handleWebInterface();
 		}
-		else {
+		else if (is_autonomous) {
 			read_serial_command();
 			send_serial_telemetry();
 		}
-		vTaskDelay(pdMS_TO_TICKS(1));
+
+		// Speed Limit
+		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
 
@@ -47,27 +51,25 @@ void pilot_setup() {
 	Serial1.begin(115200, SERIAL_8N1, SERIAL1_RX_PIN, SERIAL1_TX_PIN);
 	Serial.println("> Raspberry Pi Serial initialized...");
 
-	// Getting PID Constants
-	get_pid_constants(&pilot_state.pid_constants.linear.kp, &pilot_state.pid_constants.linear.ki,
-					  &pilot_state.pid_constants.linear.kd, PID_ControlTarget::Linear);
-	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki,
-					  &pilot_state.pid_constants.angular.kd, PID_ControlTarget::Angular);
+	// Getting PID Constants for Webpage Display
+	get_pid_constants(&pilot_state.pid_constants.linear.kp,  &pilot_state.pid_constants.linear.ki,  &pilot_state.pid_constants.linear.kd, PID_ControlTarget::Linear);
+	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki, &pilot_state.pid_constants.angular.kd, PID_ControlTarget::Angular);
 	pilot_state.cross_couple_constant.gain = get_cross_couple_constant();
 	pilot_state.drive.direction.left  = 0;
 	pilot_state.drive.direction.right = 0;
-	Serial.println("> PID constants and Cross-Coupling gain acquired from memory...");
+	Serial.println("> Control constants acquired from memory...");
 
 	// Access Point Setup
 	WiFi.mode(WIFI_AP);
-	if (!WiFi.softAP(AP_SSID, AP_PASSWORD)) {
-		Serial.println("Failed to start tuning access point; serial mode "
-					   "remains available.");
-	} else {
-		beginWebInterface();
-		Serial.printf("Tuning AP ready: %s at http://%s\n", AP_SSID,
-					  WiFi.softAPIP().toString().c_str());
+	const bool wifi_ap_successful = WiFi.softAP(AP_SSID, AP_PASSWORD);
+	if (!wifi_ap_successful) {
+		Serial.println("> Failed to start tuning access point!");
 	}
-	Serial.println("> Access Point initialized...");
+	else {
+		beginWebInterface();
+		Serial.printf("> Tuning AP ready: %s at http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+		Serial.println("> Access Point initialized...");
+	}
 
 	// Task
 	xTaskCreatePinnedToCore(
@@ -89,6 +91,8 @@ void pilot_setup() {
 
 // Function Definitions
 void apply_serial_command(char *line) {
+	// Serial1 command format is "linear,angular,grabber" where grabber is
+	// 0/1 or false/true. Reject malformed or non-finite motion values.
 	char *firstEnd;
 	double linear = strtod(line, &firstEnd);
 	if (firstEnd == line || *firstEnd != ',') { return; }
@@ -142,6 +146,8 @@ void read_serial_command() {
 	while (Serial1.available()) {
 		char ch = static_cast<char>(Serial1.read());
 		if (ch == '\n') {
+			// Ignore an overlong line entirely rather than parsing a truncated
+			// command; resume accepting input after its newline.
 			if (!serialOverflow && serialLength > 0) {
 				serialBuffer[serialLength] = '\0';
 				apply_serial_command(serialBuffer);
@@ -160,6 +166,8 @@ void read_serial_command() {
 }
 
 void expire_timed_command() {
+	// Unsigned subtraction keeps elapsed-time checks correct across millis()
+	// rollover. Each command type stops only the target it controls.
 	if (pilot_state.timedCommand == TimedCommandType::None ||
 		static_cast<uint32_t>(millis() - pilot_state.timer.started) < pilot_state.timer.duration) {
 		return;
@@ -175,10 +183,12 @@ void expire_timed_command() {
 		xQueueOverwrite(desired_twist, &pilot_state.move);
 	}
 	else if (pilot_state.timedCommand == TimedCommandType::Pwm) {
+		// PWM is routed through the controller like every other motor request;
+		// zero directions tell it to send an explicit stop to the driver.
 		pilot_state.drive.pwm = 0;
 		pilot_state.drive.direction.left  = 0;
 		pilot_state.drive.direction.right = 0;
-		xQueueOverwrite(raw_drive, &pilot_state.drive);
+		xQueueOverwrite(pwm_request, &pilot_state.drive);
 	}
 
 	// Reset Timer
@@ -188,6 +198,8 @@ void expire_timed_command() {
 
 void send_serial_telemetry() {
 	const Telemetry_Data &telemetry = pilot_state.telemetry;
+	// Field order: linear velocity, angular velocity, grabber state, both cell
+	// voltages, then rangefinder distance.
 	Serial1.printf("%.3f,%.3f,%u,%u,%u,%u\n",
 				   telemetry.move.linear,
 				   telemetry.move.angular,
@@ -201,12 +213,14 @@ bool check_connection() {
 	static uint8_t previous_station_count = 0;
 	uint8_t station_count = WiFi.softAPgetStationNum();
 	
-	bool change_in_station_count = (station_count != previous_station_count);
+	// Dsiplay when Pilot connects
+	const bool change_in_station_count = (station_count != previous_station_count);
 	if (change_in_station_count) {
 		if 		(station_count > previous_station_count) 	{ Serial.println("Pilot connected."); }
 		else if (station_count < previous_station_count) 	{ Serial.println("Pilot disconnected."); }
 		previous_station_count = station_count;
 	}
 
+	// Selects manual_piloting if any pilot is present
 	return (station_count > 0);
 }

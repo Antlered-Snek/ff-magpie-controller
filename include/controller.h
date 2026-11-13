@@ -6,17 +6,19 @@
 #include <PID_v2.h>
 
 
+const double EPSILON = 0.0001;
+
 // Global Variables
 extern Rangefinder lidar;
 extern Grabber arm;
 extern Battery_Voltage battery;
-extern int16_t pack_voltage_mv;
 extern const uint16_t motor_max_voltage_mv;
 
 // PID Variables
 extern Twist velocity_input;
 extern Twist velocity_desired;
 extern double pwm_output;
+extern double gyro_straight_line_gain;
 
 // PID Loops
 extern PID pid_linear;
@@ -30,13 +32,18 @@ extern TaskHandle_t controller_xHandle;
 
 
 // Function Declarations
-uint16_t convert_to_slow_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
-uint16_t convert_to_fast_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv);
+	// Control Constants
+double get_cross_couple_constant();
+void store_cross_couple_constant(double k);
 void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target);
 void store_pid_constants(double kp, double ki, double kd,  PID_ControlTarget target);
+	// Linear Motion Compensation
+uint16_t clamp_motor_pwm(double value);
+void apply_gyro_straight_line(Raw_Drive &command, double base_pwm, double angular_velocity);
+void update_pwm_request(Pwm_Request &request);
 
 // Process Wrappers
-void compute_pid_and_update_motors();
+void compute_pid_and_update_motors(bool gyro_sample_updated);
 void update_motors(bool is_turning, bool is_moving);
 inline void emergency_stop_operation(uint8_t cell_number, uint16_t cell_voltage);
 

@@ -3,8 +3,6 @@
 #include "pins.h"
 
 
-double cross_couple_k = 0.0;
-
 // Task
 TaskHandle_t driver_xHandle = NULL;
 
@@ -26,9 +24,6 @@ void driver_setup() {
 	ledcWrite(MOT_R_1_CHANNEL, 0);
 	Serial.println("> PWM Channels and Pins initialized...");
 
-	cross_couple_k = get_cross_couple_constant();
-	Serial.println("> Cross coupling constant initialized...");
-
 	// Task Creation
 	xTaskCreatePinnedToCore(
 		driver_task,			// Task Function
@@ -43,143 +38,60 @@ void driver_setup() {
 }
 
 void driver_task(void *paramater) {
-	// Time
-	static constexpr TickType_t xFrequency = pdMS_TO_TICKS(20);     // Consistent 50Hz, 20ms every loop
-	static TickType_t xLastWakeTime = xTaskGetTickCount();
-
-	// Variables
-	Raw_Drive pwm_command{};
-	Cross_Coupling_Update new_k{};
-	double angular_velocity = 0.0;
-	uint16_t left_pwm, right_pwm;
-
+	Raw_Drive command{};
 	while(true) {
-		// Receive queues
-		const bool update_pwm	= (xQueueReceive(raw_drive, &pwm_command, 0) == pdPASS);
-		const bool update_k		= (xQueueReceive(cross_coupling, &new_k, 0)  == pdPASS);
-		xQueueReceive(gyro_angular, &angular_velocity, 0);
-		
-		// Run if updates are needed
-		if (update_k  ) { cross_couple_k = new_k.gain; }
-		if (update_pwm) {
-			update_encoder_direction(&pwm_command);
-			left_pwm  = pwm_command.pwm;
-			right_pwm = pwm_command.pwm;
-			Serial.printf("Received PWM command: %d\n", pwm_command.pwm);
-		}
-		
-		// Drive motor every loop
-		drive_motor_raw_fast_decay(&left_pwm, &right_pwm, pwm_command, angular_velocity);
-
-		// Fixed Delay
-		vTaskDelayUntil( &xLastWakeTime, xFrequency );
+		xQueueReceive(raw_drive, &command, portMAX_DELAY);		// Wait indefinitely until PWM command is received
+		drive_motor_raw(command);
 	}
 }
 
 
 
 // Function Definitions
-void update_encoder_direction(const Raw_Drive *command) {
+void update_encoder_direction(Raw_Drive command) {
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		encoder.direction.right = command->direction.right;
-		encoder.direction.left  = command->direction.left;
+		encoder.direction.right = command.direction.right;
+		encoder.direction.left  = command.direction.left;
 		xSemaphoreGive(encoder.modify);
 	}
 }
 
-void drive_motor_raw_fast_decay(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input, double angular_velocity) {
-	// Using Fast-Decay on DRV8833
-		// static const int PWM_LOW = 0;
-		// static const int PWM_MAX = 1023;
+void drive_motor_raw(Raw_Drive command) {
+	update_encoder_direction(command);
 
-	// Stopping
-	static bool was_moving = false;
-	const bool will_stop = (input.direction.left == 0) && (input.direction.right == 0);
-	if (will_stop && was_moving) {
+	// Braking then Coasting
+	const bool is_stopping = (command.direction.right == 0) && (command.direction.left == 0);
+	if (is_stopping) {
+		ledcWrite(MOT_R_0_CHANNEL, 1023);
+		ledcWrite(MOT_R_1_CHANNEL, 1023);
+		ledcWrite(MOT_L_0_CHANNEL, 1023);
+		ledcWrite(MOT_L_1_CHANNEL, 1023);
+
+		vTaskDelay(pdMS_TO_TICKS(500));		// Brake -> Coast after half a second
+
 		ledcWrite(MOT_R_0_CHANNEL, 0);
 		ledcWrite(MOT_R_1_CHANNEL, 0);
 		ledcWrite(MOT_L_0_CHANNEL, 0);
 		ledcWrite(MOT_L_1_CHANNEL, 0);
-		Serial.println("Stop!");
-		was_moving = false;
-		return;
 	}
-	else if ( will_stop && !was_moving)	{ return; }
-	else if (!will_stop && !was_moving)	{ was_moving = true; }
 
-	// calculate_cross_couple(left_pwm, right_pwm, input);
-	const bool is_linear_motion = (input.direction.left == input.direction.right);
-	if (is_linear_motion) { calculate_gyro_straight_line(left_pwm, right_pwm, input, angular_velocity); }
-
-	// Right Motor
-	if (input.direction.right == 1) {
-		ledcWrite(MOT_R_0_CHANNEL, *right_pwm);
+	// Right Wheel
+	if (command.direction.right == 1) {				// Forward
+		ledcWrite(MOT_R_0_CHANNEL, command.right_pwm);
 		ledcWrite(MOT_R_1_CHANNEL, 0);
 	}
-	else {
+	else {				// Backward
 		ledcWrite(MOT_R_0_CHANNEL, 0);
-		ledcWrite(MOT_R_1_CHANNEL, *right_pwm);
+		ledcWrite(MOT_R_1_CHANNEL, command.right_pwm);
 	}
 
-	// Left Motor
-	if (input.direction.left == 1) {
-		ledcWrite(MOT_L_0_CHANNEL, *left_pwm);
+	// Left Wheel
+	if (command.direction.left == 1) {					// Forward
+		ledcWrite(MOT_L_0_CHANNEL, command.left_pwm);
 		ledcWrite(MOT_L_1_CHANNEL, 0);
 	}
-	else {
+	else {				// Backward
 		ledcWrite(MOT_L_0_CHANNEL, 0);
-		ledcWrite(MOT_L_1_CHANNEL, *left_pwm);
+		ledcWrite(MOT_L_1_CHANNEL, command.left_pwm);
 	}
-}
-
-double get_cross_couple_constant() {
-	double result;
-	Preferences preferences;
-	preferences.begin("cross-couple", true);
-	if (preferences.isKey("k"))	{ result = preferences.getDouble("k"); }
-	else						{ result = 0.00; }	// Default Value
-	return result;
-}
-
-void store_cross_couple_constant(double k) {
-	Preferences preferences;
-	preferences.begin("cross-couple", false);
-	preferences.putDouble("k", k);
-	preferences.end();
-}
-
-void calculate_cross_couple(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input) {
-	
-	static double left_speed  = 0.0;
-	static double right_speed = 0.0;
-
-	// Read velocity
-	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		left_speed  = encoder.velocities.left;
-		right_speed = encoder.velocities.right;
-		xSemaphoreGive(encoder.modify);
-	}
-
-	// Calculate Velocity Error
-	const double left_magnitude  = ( left_speed < 0.0) ? -left_speed  : left_speed;
-	const double right_magnitude = (right_speed < 0.0) ? -right_speed : right_speed;
-	const double speed_error = left_magnitude - right_magnitude;
-
-	// Set PWM
-	const double correction = cross_couple_k * speed_error;
-	*left_pwm  = clamp_pwm(input.pwm - correction);
-	*right_pwm = clamp_pwm(input.pwm + correction);
-
-	// Debug
-	const  int prescaler = 3;
-	static int counter   = 0;
-	if (counter >= prescaler) {
-		counter = 0;
-		Serial.printf("Left: %4.2fm/s | %4d    //    Right PWM: %4.2fm/s | %4d\n",
-			encoder.velocities.left , *left_pwm,
-			encoder.velocities.right, *right_pwm
-		);
-	}
-	else { counter++; }
-	
 }

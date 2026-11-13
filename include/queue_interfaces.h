@@ -12,10 +12,10 @@ extern portMUX_TYPE encoder_mux;
 extern QueueHandle_t battery_voltage;
 extern QueueHandle_t rangefinder;
 extern QueueHandle_t measured_twist;
-extern QueueHandle_t gyro_angular;
 
 	// Main
 extern QueueHandle_t desired_twist;
+extern QueueHandle_t pwm_request;
 extern QueueHandle_t raw_drive;
 extern QueueHandle_t grab;
 
@@ -39,7 +39,12 @@ typedef struct {
 
 typedef struct {
 	struct { int8_t left, right; } direction;
-	u_int16_t pwm;
+	uint16_t pwm;
+} Pwm_Request;
+
+typedef struct {
+	struct { int8_t left, right; } direction;
+	uint16_t left_pwm, right_pwm;
 } Raw_Drive;
 
 typedef struct {
@@ -82,10 +87,10 @@ inline void initialize_queue_interfaces() {
 	battery_voltage = xQueueCreate(1, sizeof(Battery_Voltage));
 	rangefinder		= xQueueCreate(1, sizeof(Rangefinder));
 	measured_twist	= xQueueCreate(1, sizeof(Twist));
-	gyro_angular	= xQueueCreate(1, sizeof(double));
 
 	// Main
 	desired_twist	= xQueueCreate(1, sizeof(Twist));
+	pwm_request		= xQueueCreate(1, sizeof(Pwm_Request));
 	raw_drive		= xQueueCreate(1, sizeof(Raw_Drive));
 	grab			= xQueueCreate(1, sizeof(Grabber));
 	cross_coupling	= xQueueCreate(1, sizeof(Cross_Coupling_Update));

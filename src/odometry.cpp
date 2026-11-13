@@ -32,12 +32,10 @@ void odometry_task(void *parameter) {
 		// Complementary Filter on Angular Velocity
 		// static constexpr float GYRO_MULT = 0.2;
 		// static constexpr float ODOM_MULT = 1.0 - GYRO_MULT;
-		// sent.angular = (ODOM_MULT * sent.angular) + (GYRO_MULT * gyro_angular);
 
 		
 		// Send Measurement
 		xQueueOverwrite(measured_twist, &sent);
-		xQueueOverwrite(gyro_angular, &sent.angular);
 
 		// Debug Options
 		// DEBUG_ENCODERS;

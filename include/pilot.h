@@ -6,8 +6,12 @@
 
 #include "queue_interfaces.h"
 #include "controller.h"
-#include "driver.h"
 #include <cstring>
+
+
+// Wifi Credentials
+const char AP_SSID[] 		= "Magpie-Tuning";
+const char AP_PASSWORD[]	= "magpie1234";
 
 
 // Structures
@@ -25,7 +29,7 @@ struct PilotState {
 	Twist move{};
 	Grabber grabber{};
 	Telemetry_Data telemetry{};
-	Raw_Drive drive{};
+	Pwm_Request drive{};
 	PID_Constants pid_constants{};
 	Cross_Coupling_Update cross_couple_constant{};
 	CommandTimer timer;

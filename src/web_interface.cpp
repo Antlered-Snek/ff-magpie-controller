@@ -162,6 +162,9 @@ void action_pwm() {
 	}
 	leftDirection = static_cast<int8_t>(leftDirectionArg.toInt());
 	rightDirection = static_cast<int8_t>(rightDirectionArg.toInt());
+	pilot_state.move.linear = 0.0;
+	pilot_state.move.angular = 0.0;
+	xQueueOverwrite(desired_twist, &pilot_state.move);
 	pilot_state.drive.direction.left = leftDirection;
 	pilot_state.drive.direction.right = rightDirection;
 	pilot_state.timer.started = millis();
@@ -169,22 +172,27 @@ void action_pwm() {
 	pilot_state.timedCommand = TimedCommandType::Pwm;
 
 	// Process to safe PWM
-	uint16_t pack_voltage_mv = pilot_state.telemetry.battery.cell1_mv + pilot_state.telemetry.battery.cell2_mv;
-	// pilot_state.drive.pwm = convert_to_fast_decay(static_cast<uint16_t>(pwm), pack_voltage_mv);
 	pilot_state.drive.pwm = static_cast<uint16_t>(pwm);
 
 	// Send to Queue and Message
-	BaseType_t queueResult = xQueueOverwrite(raw_drive, &pilot_state.drive);
+	BaseType_t queueResult = xQueueOverwrite(pwm_request, &pilot_state.drive);
+	if (queueResult != pdPASS) {
+		pilot_state.timer.duration = 0;
+		pilot_state.timedCommand = TimedCommandType::None;
+		server.send(500, "application/json",
+					"{\"error\":\"PWM request could not be sent to the controller.\"}");
+		return;
+	}
+	
 	// Debug only: report accepted web PWM values and queue result.
 	Serial.printf(
-		"DEBUG Web PWM: shared=%u left_dir=%d right_dir=%d raw_drive=%s\n",
+		"DEBUG Web PWM: shared=%u left_dir=%d right_dir=%d pwm_request=%s\n",
 		static_cast<unsigned>(pilot_state.drive.pwm),
 		static_cast<int>(pilot_state.drive.direction.left),
 		static_cast<int>(pilot_state.drive.direction.right),
 		queueResult == pdPASS ? "OK" : "FAILED");
 	server.send(200, "application/json",
-				String("{\"message\":\"PWM accepted; timer started. No motor "
-					   "output enabled.\",\"remaining_ms\":") +
+				String("{\"message\":\"PWM accepted; timer started.\",\"remaining_ms\":") +
 					duration + "}");
 }
 
@@ -233,7 +241,7 @@ void action_cross_coupling(bool save) {
 	received.gain = gain;
 	if (xQueueOverwrite(cross_coupling, &received) != pdPASS) {
 		server.send(500, "application/json",
-					"{\"error\":\"Cross-coupling gain could not be sent to the driver.\"}");
+					"{\"error\":\"Cross-coupling gain could not be sent to the controller.\"}");
 		return;
 	}
 	pilot_state.cross_couple_constant = received;
