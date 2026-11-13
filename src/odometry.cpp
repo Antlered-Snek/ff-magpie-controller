@@ -37,6 +37,7 @@ void odometry_task(void *parameter) {
 		
 		// Send Measurement
 		xQueueOverwrite(measured_twist, &sent);
+		xQueueOverwrite(gyro_angular, &sent.angular);
 
 		// Debug Options
 		// DEBUG_ENCODERS;

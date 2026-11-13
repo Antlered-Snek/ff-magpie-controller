@@ -50,12 +50,14 @@ void driver_task(void *paramater) {
 	// Variables
 	Raw_Drive pwm_command{};
 	Cross_Coupling_Update new_k{};
+	double angular_velocity = 0.0;
 	uint16_t left_pwm, right_pwm;
 
 	while(true) {
 		// Receive queues
 		const bool update_pwm	= (xQueueReceive(raw_drive, &pwm_command, 0) == pdPASS);
 		const bool update_k		= (xQueueReceive(cross_coupling, &new_k, 0)  == pdPASS);
+		xQueueReceive(gyro_angular, &angular_velocity, 0);
 		
 		// Run if updates are needed
 		if (update_k  ) { cross_couple_k = new_k.gain; }
@@ -67,7 +69,7 @@ void driver_task(void *paramater) {
 		}
 		
 		// Drive motor every loop
-		drive_motor_raw_fast_decay(&left_pwm, &right_pwm, pwm_command);
+		drive_motor_raw_fast_decay(&left_pwm, &right_pwm, pwm_command, angular_velocity);
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -85,7 +87,7 @@ void update_encoder_direction(const Raw_Drive *command) {
 	}
 }
 
-void drive_motor_raw_fast_decay(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input) {
+void drive_motor_raw_fast_decay(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Drive input, double angular_velocity) {
 	// Using Fast-Decay on DRV8833
 		// static const int PWM_LOW = 0;
 		// static const int PWM_MAX = 1023;
@@ -105,8 +107,9 @@ void drive_motor_raw_fast_decay(uint16_t *left_pwm, uint16_t *right_pwm, Raw_Dri
 	else if ( will_stop && !was_moving)	{ return; }
 	else if (!will_stop && !was_moving)	{ was_moving = true; }
 
-	// Cross-Coupling
-	calculate_cross_couple(left_pwm, right_pwm, input);
+	// calculate_cross_couple(left_pwm, right_pwm, input);
+	const bool is_linear_motion = (input.direction.left == input.direction.right);
+	if (is_linear_motion) { calculate_gyro_straight_line(left_pwm, right_pwm, input, angular_velocity); }
 
 	// Right Motor
 	if (input.direction.right == 1) {

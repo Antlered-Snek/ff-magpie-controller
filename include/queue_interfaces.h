@@ -12,6 +12,7 @@ extern portMUX_TYPE encoder_mux;
 extern QueueHandle_t battery_voltage;
 extern QueueHandle_t rangefinder;
 extern QueueHandle_t measured_twist;
+extern QueueHandle_t gyro_angular;
 
 	// Main
 extern QueueHandle_t desired_twist;
@@ -81,6 +82,7 @@ inline void initialize_queue_interfaces() {
 	battery_voltage = xQueueCreate(1, sizeof(Battery_Voltage));
 	rangefinder		= xQueueCreate(1, sizeof(Rangefinder));
 	measured_twist	= xQueueCreate(1, sizeof(Twist));
+	gyro_angular	= xQueueCreate(1, sizeof(double));
 
 	// Main
 	desired_twist	= xQueueCreate(1, sizeof(Twist));

@@ -14,6 +14,7 @@ EncoderState encoder{};
 QueueHandle_t battery_voltage	= NULL;
 QueueHandle_t rangefinder		= NULL;
 QueueHandle_t measured_twist	= NULL;
+QueueHandle_t gyro_angular		= NULL;
 
 	// Main
 QueueHandle_t desired_twist		= NULL;
