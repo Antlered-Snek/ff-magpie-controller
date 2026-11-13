@@ -17,17 +17,18 @@ const char PAGE[] PROGMEM =
 <section id="lin"><form action="/api/velocity/linear"><label>Linear velocity (m/s)<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send linear command</button><div class="run" hidden></div></form></section>
 <section id="ang" hidden><form action="/api/velocity/angular"><label>Angular velocity (deg/s)<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send angular command</button><div class="run" hidden></div></form></section>
 <section id="pwm" hidden><form action="/api/pwm"><label>Shared PWM speed (0-1023)<input name="pwm" type="number" min="0" max="1023" required></label><label class="direction"><span>Left direction: <b>Forward</b></span><input type="checkbox" checked><input name="left_direction" type="hidden" value="1"></label><label class="direction"><span>Right direction: <b>Forward</b></span><input type="checkbox" checked><input name="right_direction" type="hidden" value="1"></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send PWM command</button><div class="run" hidden></div></form></section>
-<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><div class="cross-coupling"><h2>Gyro straight-line correction</h2><p>Gain K adjusts left/right PWM from measured yaw rate during linear motion (PWM per rad/s).</p><form id="cross-coupling-form" action="/api/tuning/cross-coupling"><label>Gyro correction gain K<input name="gain" type="number" min="-100" max="100" step="any" required></label><button>Update gain</button><button type="button" id="save-cross-coupling">Save gain</button></form></div><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
+<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><label><span id="kd-label">Linear Kd</span><input name="kd" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><div class="cross-coupling"><h2>Gyro straight-line correction</h2><p>Gain K adjusts left/right PWM from measured yaw rate during linear motion (PWM per rad/s).</p><form id="cross-coupling-form" action="/api/tuning/cross-coupling"><label>Gyro correction gain K<input name="gain" type="number" min="-100" max="100" step="any" required></label><button>Update gain</button><button type="button" id="save-cross-coupling">Save gain</button></form></div><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
 <script>
 const buttons=[...document.querySelectorAll('nav button')],msg=document.querySelector('#msg');
 const gyroCalibrationButton=document.querySelector('#gyro-calibrate'),gyroCalibrationStatus=document.querySelector('#gyro-calibration-status');let gyroCalibrationActive=false;
 buttons.forEach(b=>b.onclick=()=>{buttons.forEach(x=>x.classList.toggle('sel',x===b));document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.v)});
-const pidForm=document.querySelector('#pid-form'),pidModes=[...document.querySelectorAll('.pid-mode button')],pidValues={linear:['',''],angular:['','']};
+const pidForm=document.querySelector('#pid-form'),pidModes=[...document.querySelectorAll('.pid-mode button')],pidValues={linear:['','',''],angular:['','','']};
 pidForm.elements.kp.oninput=()=>pidValues[pidForm.elements.mode.value][0]=pidForm.elements.kp.value;
 pidForm.elements.ki.oninput=()=>pidValues[pidForm.elements.mode.value][1]=pidForm.elements.ki.value;
-pidModes.forEach(b=>b.onclick=()=>{let previousMode=pidForm.elements.mode.value;pidValues[previousMode]=[pidForm.elements.kp.value,pidForm.elements.ki.value];pidModes.forEach(x=>x.classList.toggle('sel',x===b));pidForm.elements.mode.value=b.dataset.mode;pidForm.elements.kp.value=pidValues[b.dataset.mode][0];pidForm.elements.ki.value=pidValues[b.dataset.mode][1];document.querySelector('#kp-label').textContent=`${b.dataset.mode==='linear'?'Linear':'Angular'} Kp`;document.querySelector('#ki-label').textContent=`${b.dataset.mode==='linear'?'Linear':'Angular'} Ki`});
+pidForm.elements.kd.oninput=()=>pidValues[pidForm.elements.mode.value][2]=pidForm.elements.kd.value;
+pidModes.forEach(b=>b.onclick=()=>{let previousMode=pidForm.elements.mode.value;pidValues[previousMode]=[pidForm.elements.kp.value,pidForm.elements.ki.value,pidForm.elements.kd.value];pidModes.forEach(x=>x.classList.toggle('sel',x===b));pidForm.elements.mode.value=b.dataset.mode;pidForm.elements.kp.value=pidValues[b.dataset.mode][0];pidForm.elements.ki.value=pidValues[b.dataset.mode][1];pidForm.elements.kd.value=pidValues[b.dataset.mode][2];document.querySelector('#kp-label').textContent=`${b.dataset.mode==='linear'?'Linear':'Angular'} Kp`;document.querySelector('#ki-label').textContent=`${b.dataset.mode==='linear'?'Linear':'Angular'} Ki`;document.querySelector('#kd-label').textContent=`${b.dataset.mode==='linear'?'Linear':'Angular'} Kd`});
 const crossCouplingForm=document.querySelector('#cross-coupling-form');
-async function loadPidValues(){try{let r=await fetch('/api/tuning/status');if(!r.ok)throw Error('Tuning status request failed');let s=await r.json();pidValues.linear=[String(s.linear.kp),String(s.linear.ki)];pidValues.angular=[String(s.angular.kp),String(s.angular.ki)];pidForm.elements.kp.value=pidValues.linear[0];pidForm.elements.ki.value=pidValues.linear[1];crossCouplingForm.elements.gain.value=String(s.cross_coupling_gain)}catch(e){msg.textContent='Could not load current tuning values'}}
+async function loadPidValues(){try{let r=await fetch('/api/tuning/status');if(!r.ok)throw Error('Tuning status request failed');let s=await r.json();pidValues.linear=[String(s.linear.kp),String(s.linear.ki),String(s.linear.kd)];pidValues.angular=[String(s.angular.kp),String(s.angular.ki),String(s.angular.kd)];pidForm.elements.kp.value=pidValues.linear[0];pidForm.elements.ki.value=pidValues.linear[1];pidForm.elements.kd.value=pidValues.linear[2];crossCouplingForm.elements.gain.value=String(s.cross_coupling_gain)}catch(e){msg.textContent='Could not load current tuning values'}}
 loadPidValues();
 gyroCalibrationButton.onclick=async()=>{if(gyroCalibrationActive)return;gyroCalibrationActive=true;gyroCalibrationButton.disabled=true;gyroCalibrationButton.textContent='Calibrating...';gyroCalibrationStatus.textContent='Gyrometer calibration running...';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{let r=await fetch('/api/tuning/gyro',{method:'POST'}),j=await r.json();if(!r.ok)throw Error(j.error||'Gyrometer calibration failed');gyroCalibrationStatus.textContent=j.message}catch(e){gyroCalibrationStatus.textContent=e.message||'Connection failed'}finally{gyroCalibrationActive=false;gyroCalibrationButton.disabled=false;gyroCalibrationButton.textContent='Start gyrometer calibration'}};
 document.querySelectorAll('.direction input[type=checkbox]').forEach(s=>{const updateDirection=()=>{s.previousElementSibling.querySelector('b').textContent=s.checked?'Forward':'Backward';s.nextElementSibling.value=s.checked?'1':'-1'};s.onchange=updateDirection;updateDirection()});
@@ -73,19 +74,20 @@ bool readPidUpdate(PID_Constants &constants, PID_Update &update) {
 		return false;
 	}
 	String mode = server.arg("mode");
-	if (!readDouble("kp", update.kp) || !readDouble("ki", update.ki)) {
-		return false;
-	}
+	const bool failed_to_read_pid = !readDouble("kp", update.kp) || !readDouble("ki", update.ki) || !readDouble("kd", update.kd) ;
+	if (failed_to_read_pid) { return false; }
 	if (mode == "linear") {
 		update.target = PID_ControlTarget::Linear;
 		constants.linear.kp = update.kp;
 		constants.linear.ki = update.ki;
+		constants.linear.kd = update.kd;
 		return true;
 	}
 	if (mode == "angular") {
 		update.target = PID_ControlTarget::Angular;
 		constants.angular.kp = update.kp;
 		constants.angular.ki = update.ki;
+		constants.angular.kd = update.kd;
 		return true;
 	}
 	return false;
@@ -190,17 +192,17 @@ void action_tuning(bool save) {
 	PID_Constants constants = pilot_state.pid_constants;
 	PID_Update update{};
 	if (!readPidUpdate(constants, update)) {
-		sendError("Choose linear or angular and enter finite Kp/Ki constants.");
+		sendError("Choose linear or angular and enter finite Kp/Ki/Kd constants.");
 		return;
 	}
 	pilot_state.pid_constants = constants;
 
-	if (save) {	store_pid_constants(update.kp, update.ki, update.target); }
+	if (save) {	store_pid_constants(update.kp, update.ki, update.kd, update.target); }
 	BaseType_t queueResult = xQueueOverwrite(pid_update, &update);
 	const char *target = (update.target == PID_ControlTarget::Linear) ? "linear" : "angular";
-	Serial.printf(save ? "DEBUG Saved %s PID: kp=%.5g ki=%.5g queue=%s\n"
-					   : "DEBUG Web %s PID: kp=%.5g ki=%.5g queue=%s\n",
-				 target, update.kp, update.ki,
+	Serial.printf(save ? "DEBUG Saved %s PID: kp=%.5g ki=%.5g kd=%.5g queue=%s\n"
+					   : "DEBUG Web %s PID: kp=%.5g ki=%.5g kd=%.5g queue=%s\n",
+				 target, update.kp, update.ki, update.kd,
 				 queueResult == pdPASS ? "OK" : "FAILED");
 	if (queueResult != pdPASS) {
 		server.send(500, "application/json",
@@ -250,15 +252,17 @@ void action_gyro_calibration() {
 }
 
 void action_pid_status() {
-	char json[256];
+	char json[384];
 	snprintf(json, sizeof(json),
-			 "{\"linear\":{\"kp\":%.17g,\"ki\":%.17g},"
-			 "\"angular\":{\"kp\":%.17g,\"ki\":%.17g},"
+			 "{\"linear\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g},"
+			 "\"angular\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g},"
 			 "\"cross_coupling_gain\":%.17g}",
 			 pilot_state.pid_constants.linear.kp,
 			 pilot_state.pid_constants.linear.ki,
+			 pilot_state.pid_constants.linear.kd,
 			 pilot_state.pid_constants.angular.kp,
 			 pilot_state.pid_constants.angular.ki,
+			 pilot_state.pid_constants.angular.kd,
 			 pilot_state.cross_couple_constant);
 	server.send(200, "application/json", json);
 }

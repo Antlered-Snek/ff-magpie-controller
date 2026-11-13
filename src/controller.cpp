@@ -40,13 +40,13 @@ void controller_setup() {
 
 	// Getting PID Constants
 	PID_Constants k;
-	get_pid_constants(&k.linear.kp, &k.linear.ki, PID_ControlTarget::Linear);
-	get_pid_constants(&k.angular.kp, &k.angular.ki, PID_ControlTarget::Angular);
+	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear);
+	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular);
 	Serial.println("> PID Constants loaded into memory...");
 	
 	// PID Setup
-	pid_linear. SetTunings(k.linear.kp , k.linear.ki , 0.0);
-	pid_angular.SetTunings(k.angular.kp, k.angular.ki, 0.0);
+	pid_linear. SetTunings(k.linear.kp , k.linear.ki , k.linear.kd);
+	pid_angular.SetTunings(k.angular.kp, k.angular.ki, k.angular.kd);
 	pid_linear. SetOutputLimits(-1023, 1023);
 	pid_angular.SetOutputLimits(-1023, 1023);
 	pid_linear. SetMode(MANUAL);
@@ -89,8 +89,8 @@ void controller_task(void *parameter) {
 		PID_Update k;
 		const bool pid_constants_were_updated = (xQueueReceive(pid_update, &k, 0) == pdPASS); 
 		if (pid_constants_were_updated) {
-			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear .SetTunings(k.kp, k.ki, 0.00); }
-			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, 0.00); }
+			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear .SetTunings(k.kp, k.ki, k.kd); }
+			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); }
 		}
 
 		// PID Control
@@ -142,7 +142,7 @@ uint16_t convert_to_fast_decay(uint16_t original_10bit_pwm, uint16_t voltage_mv)
 	return fast_decay_pwm;
 }
 
-void get_pid_constants(double *kp, double *ki, PID_ControlTarget target) {
+void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target) {
 	
 	// Choosing Either Linear or Angular
 	Preferences preferences;
@@ -150,27 +150,30 @@ void get_pid_constants(double *kp, double *ki, PID_ControlTarget target) {
 	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
 	
 	// Getting kp and ki
-	if (preferences.isKey("kp") && preferences.isKey("ki")) {
+	if (preferences.isKey("kp") && preferences.isKey("ki") && preferences.isKey("kd")) {
 		*kp = preferences.getDouble("kp");
 		*ki = preferences.getDouble("ki");
+		*kd = preferences.getDouble("kd");
 	}
 	else {	// Default Values
 		*kp = 1.00;
 		*ki = 0.01;
+		*kd = 0.0;
 	}
 	preferences.end();
 }
 
-void store_pid_constants(double kp, double ki, PID_ControlTarget target) {
+void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target) {
 
 	// Choosing Either Linear or Angular
 	Preferences preferences;
-	if		(target == PID_ControlTarget::Linear ) { preferences.begin("linear-pid" , true); }
-	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", true); }
+	if		(target == PID_ControlTarget::Linear ) { preferences.begin("linear-pid" , false); }
+	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
 	
 	// Storing kp and ki
 	preferences.putDouble("kp", kp);
 	preferences.putDouble("ki", ki);
+	preferences.putDouble("kd", kd);
 	preferences.end();
 }
 
