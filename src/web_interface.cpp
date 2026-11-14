@@ -43,7 +43,7 @@ saveCrossCoupling.onclick=async()=>{if(!crossCouplingForm.reportValidity())retur
 const toggle=document.querySelector('#toggle');function showState(on){toggle.textContent=`Grabber: ${on?'ON':'OFF'}`;toggle.classList.toggle('on',on);toggle.setAttribute('aria-pressed',on)}
 toggle.onclick=async()=>{toggle.disabled=true;try{let r=await fetch('/api/grabber',{method:'POST'}),s=await r.json();if(!r.ok)throw Error(s.error);showState(s.grabber_state)}catch(e){msg.textContent=e.message||'Connection failed'}finally{toggle.disabled=false}};
 async function status(){try{let r=await fetch('/api/status');if(!r.ok)throw Error('Status request failed');let s=await r.json();document.querySelector('#telemetry-lv').textContent=s.linear_velocity.toFixed(2);document.querySelector('#telemetry-av').textContent=s.angular_velocity.toFixed(2);document.querySelector('#telemetry-grabber').textContent=s.grabber_state?'ON':'OFF';document.querySelector('#battery').textContent=s.battery_voltage.toFixed(2)+' V';document.querySelector('#cell1').textContent=s.cell1.toFixed(2)+' V';document.querySelector('#cell2').textContent=s.cell2.toFixed(2)+' V'}catch(e){msg.textContent='ESP32 connection lost'}}
-status();setInterval(status,500);
+status();setInterval(status,200);
 </script>)HTML";
 
 bool parseDoubleValue(const char *input, double &value) {

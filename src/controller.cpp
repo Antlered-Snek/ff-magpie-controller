@@ -11,6 +11,7 @@ Rangefinder lidar;
 Grabber arm;
 Battery_Voltage battery;
 const uint16_t motor_max_voltage_mv = 5400;
+const uint16_t MIN_PID_PWM = 800;
 
 // PID Variables
 Twist velocity_input;
@@ -51,8 +52,8 @@ void controller_setup() {
 	// PID Setup
 	pid_linear. SetTunings(k.linear.kp , k.linear.ki , k.linear.kd);
 	pid_angular.SetTunings(k.angular.kp, k.angular.ki, k.angular.kd);
-	pid_linear. SetOutputLimits(-1023, 1023);
-	pid_angular.SetOutputLimits(-1023, 1023);
+	pid_linear. SetOutputLimits(MIN_PID_PWM, 1023);
+	pid_angular.SetOutputLimits(MIN_PID_PWM, 1023);
 	pid_linear. SetMode(MANUAL);
 	pid_angular.SetMode(MANUAL);
 	Serial.println("> PID Loops initialized...");
@@ -237,7 +238,7 @@ void compute_pid_and_update_motors(bool gyro_sample_updated) {
 
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent{};
-	const double pre_converted_pwm = (is_turning || is_moving) ? fabs(pwm_output) : 0.0;	// Stops when going idle
+	const double pre_converted_pwm = (is_turning || is_moving) ? pwm_output : 0.0;
 
 	// Determine Direction and PWM Magnitude
 	if		(is_turning) {
@@ -280,6 +281,8 @@ void apply_gyro_straight_line(Raw_Drive &command, double base_pwm, double angula
 		return;
 	}
 
+	// Calculation
+	// const uint8_t direction = command.direction.left;
 	const double correction = gyro_straight_line_gain * angular_velocity;
 	command.left_pwm  = clamp_motor_pwm(base_pwm - correction);
 	command.right_pwm = clamp_motor_pwm(base_pwm + correction);

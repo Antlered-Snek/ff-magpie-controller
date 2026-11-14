@@ -89,7 +89,7 @@ void odometry_setup() {
 		NULL,						// Parameters
 		1,							// Priority (always set to 1 unless you know what ur doing)
 		&odometry_xHandle,			// Task handle
-		0							// Core 0 : ISR heavy
+		1							// Core 1 : Time-Critical
 	);
 	Serial.println("Odometry Task created!\n\n");
 }
