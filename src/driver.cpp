@@ -67,7 +67,7 @@ void drive_motor_raw(Raw_Drive command) {
 		ledcWrite(MOT_L_0_CHANNEL, 1023);
 		ledcWrite(MOT_L_1_CHANNEL, 1023);
 
-		vTaskDelay(pdMS_TO_TICKS(500));		// Brake -> Coast after half a second
+		vTaskDelay(pdMS_TO_TICKS(1500));		// Brake -> Coast after 1.5 seconds
 
 		ledcWrite(MOT_R_0_CHANNEL, 0);
 		ledcWrite(MOT_R_1_CHANNEL, 0);

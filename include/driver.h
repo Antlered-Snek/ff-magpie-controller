@@ -5,7 +5,6 @@
 
 
 // Variables
-// extern double cross_couple_k;
 
 
 // Task

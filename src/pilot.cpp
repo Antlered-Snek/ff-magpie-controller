@@ -54,7 +54,7 @@ void pilot_setup() {
 	// Getting PID Constants for Webpage Display
 	get_pid_constants(&pilot_state.pid_constants.linear.kp,  &pilot_state.pid_constants.linear.ki,  &pilot_state.pid_constants.linear.kd, PID_ControlTarget::Linear);
 	get_pid_constants(&pilot_state.pid_constants.angular.kp, &pilot_state.pid_constants.angular.ki, &pilot_state.pid_constants.angular.kd, PID_ControlTarget::Angular);
-	pilot_state.cross_couple_constant.gain = get_cross_couple_constant();
+	get_pid_constants(&pilot_state.pid_constants.yaw.kp, &pilot_state.pid_constants.yaw.ki, &pilot_state.pid_constants.yaw.kd, PID_ControlTarget::Yaw);
 	pilot_state.drive.direction.left  = 0;
 	pilot_state.drive.direction.right = 0;
 	Serial.println("> Control constants acquired from memory...");

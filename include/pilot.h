@@ -31,7 +31,6 @@ struct PilotState {
 	Telemetry_Data telemetry{};
 	Pwm_Request drive{};
 	PID_Constants pid_constants{};
-	Cross_Coupling_Update cross_couple_constant{};
 	CommandTimer timer;
 	TimedCommandType timedCommand = TimedCommandType::None;
 };

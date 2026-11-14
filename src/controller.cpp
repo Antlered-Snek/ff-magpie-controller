@@ -17,11 +17,14 @@ const uint16_t MIN_PID_PWM = 800;
 Twist velocity_input;
 Twist velocity_desired;
 double pwm_output;
-double gyro_straight_line_gain = 0.0;
+double accumulated_yaw = 0.0;
+double yaw_correction_output = 0.0;
+double yaw_setpoint = 0.0;
 
 // PID Loops
 PID pid_linear (&velocity_input.linear , &pwm_output, &velocity_desired.linear,  1.0, 0.01, 0.0, DIRECT);
 PID pid_angular(&velocity_input.angular, &pwm_output, &velocity_desired.angular, 1.0, 0.01, 0.0, DIRECT);
+PID pid_yaw    (&accumulated_yaw, &yaw_correction_output, &yaw_setpoint, 1.0, 0.01, 0.0, DIRECT);
 
 
 
@@ -46,16 +49,19 @@ void controller_setup() {
 	PID_Constants k;
 	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear);
 	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular);
-	gyro_straight_line_gain = pilot_state.cross_couple_constant.gain;
+	get_pid_constants(&k.yaw.kp, &k.yaw.ki, &k.yaw.kd, PID_ControlTarget::Yaw);
 	Serial.println("> PID Constants loaded into memory...");
 	
 	// PID Setup
 	pid_linear. SetTunings(k.linear.kp , k.linear.ki , k.linear.kd);
 	pid_angular.SetTunings(k.angular.kp, k.angular.ki, k.angular.kd);
+	pid_yaw.SetTunings(k.yaw.kp, k.yaw.ki, k.yaw.kd);
 	pid_linear. SetOutputLimits(MIN_PID_PWM, 1023);
 	pid_angular.SetOutputLimits(MIN_PID_PWM, 1023);
+	pid_yaw.SetOutputLimits(-1023, 1023);
 	pid_linear. SetMode(MANUAL);
 	pid_angular.SetMode(MANUAL);
+	pid_yaw.SetMode(MANUAL);
 	Serial.println("> PID Loops initialized...");
 
 
@@ -87,27 +93,21 @@ void controller_task(void *parameter) {
 		if (battery.cell1_mv <= CELL_SAFETY_LIMIT) { emergency_stop_operation(1, battery.cell1_mv); break; }
 		if (battery.cell2_mv <= CELL_SAFETY_LIMIT) { emergency_stop_operation(2, battery.cell2_mv); break; }
 		
-		// Updating constants from tuning if available
-			// PID Constants
+		// Updating PID Constants if available
 		PID_Update k;
 		const bool pid_constants_were_updated = (xQueueReceive(pid_update, &k, 0) == pdPASS); 
 		if (pid_constants_were_updated) {
 			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear .SetTunings(k.kp, k.ki, k.kd); }
 			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); }
+			else if (k.target == PID_ControlTarget::Yaw    ) { pid_yaw    .SetTunings(k.kp, k.ki, k.kd); }
 		}
-
-			// Linear Motion Compensating Gyro Constant
-		Cross_Coupling_Update gain_update;
-		const bool gyro_constant_was_updated = (xQueueReceive(cross_coupling, &gain_update, 0) == pdPASS);
-		if (gyro_constant_was_updated) { gyro_straight_line_gain = gain_update.gain; }
 
 
 		// Control Commands (PID measured + desired | PWM Request)
 			// Receiving
-		const bool gyro_sample_updated = (xQueueReceive(measured_twist, &velocity_input, 0) == pdPASS);
-		const bool pwm_command_updated = (xQueueReceive(pwm_request, &pwm_command, 0) == pdPASS);
-		xQueueReceive(desired_twist, &velocity_desired, 0);
-
+		const bool gyro_sample_updated		= (xQueueReceive(measured_twist, &velocity_input, 0) == pdPASS);
+		const bool pwm_command_updated		= (xQueueReceive(pwm_request, &pwm_command, 0) == pdPASS);
+		const bool desired_command_updated	= (xQueueReceive(desired_twist, &velocity_desired, 0) == pdPASS);
 
 			// Logic Constants
 		const auto velocity_control	  = [&]() { return true; };
@@ -117,6 +117,11 @@ void controller_task(void *parameter) {
 			(pwm_command.direction.left == 0)	 		&& (pwm_command.direction.right == 0)	&&
 			(fabs(velocity_desired.linear) <= EPSILON)	&& (fabs(velocity_desired.angular) <= EPSILON);
 		};
+
+			// Yaw Correction
+		const bool is_linear_motion = (pwm_command.direction.left != 0)	&& (pwm_command.direction.left == pwm_command.direction.right);
+		const bool command_updated = manual_pwm_control() ? pwm_command_updated : desired_command_updated;
+		update_yaw_correction_pid(is_linear_motion, command_updated, gyro_sample_updated);
 
 			// Type of Control Command
 		if 		( manual_pwm_control() ) 	{ if (pwm_command_updated || gyro_sample_updated) { update_pwm_request(pwm_command); } }
@@ -143,29 +148,13 @@ void controller_task(void *parameter) {
 
 
 // Function Definitions
-double get_cross_couple_constant() {
-	double result;
-	Preferences preferences;
-	preferences.begin("cross-couple", true);
-	if (preferences.isKey("k")) { result = preferences.getDouble("k"); }
-	else						{ result = 0.0; }
-	preferences.end();
-	return result;
-}
-
-void store_cross_couple_constant(double k) {
-	Preferences preferences;
-	preferences.begin("cross-couple", false);
-	preferences.putDouble("k", k);
-	preferences.end();
-}
-
 void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target) {
 	
-	// Choosing Either Linear or Angular
+	// Choosing the PID preference namespace
 	Preferences preferences;
 	if		(target == PID_ControlTarget::Linear ) { preferences.begin("linear-pid" , false); }
 	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
+	else if (target == PID_ControlTarget::Yaw    ) { preferences.begin("yaw-pid", false); }
 	
 	// Getting kp and ki
 	if (preferences.isKey("kp") && preferences.isKey("ki") && preferences.isKey("kd")) {
@@ -183,10 +172,11 @@ void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget tar
 
 void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target) {
 
-	// Choosing Either Linear or Angular
+	// Choosing the PID preference namespace
 	Preferences preferences;
 	if		(target == PID_ControlTarget::Linear ) { preferences.begin("linear-pid" , false); }
 	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
+	else if (target == PID_ControlTarget::Yaw    ) { preferences.begin("yaw-pid", false); }
 	
 	// Storing kp and ki
 	preferences.putDouble("kp", kp);
@@ -202,8 +192,40 @@ void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget targ
 
 
 // Process Wrappers
+void update_yaw_correction_pid(bool is_linear_motion, bool command_updated, bool gyro_sample_updated) {
+	static bool yaw_tracking_active = false;
+	static uint32_t last_yaw_sample_ms = 0;
+
+	if (!is_linear_motion) {
+		pid_yaw.SetMode(MANUAL);
+		accumulated_yaw = 0.0;
+		yaw_correction_output = 0.0;
+		last_yaw_sample_ms = millis();
+		yaw_tracking_active = false;
+		return;
+	}
+
+	const bool start_yaw_tracking = !yaw_tracking_active || command_updated;
+	if (start_yaw_tracking) {
+		accumulated_yaw = 0.0;
+		yaw_correction_output = 0.0;
+		pid_yaw.SetMode(MANUAL);
+		pid_yaw.SetMode(AUTOMATIC);
+		last_yaw_sample_ms = millis();
+	}
+	if (gyro_sample_updated) {
+		const uint32_t now = millis();
+		if (!start_yaw_tracking) {
+			const uint32_t elapsed_ms = now - last_yaw_sample_ms;
+			accumulated_yaw += velocity_input.angular * (elapsed_ms / 1000.0);
+		}
+		last_yaw_sample_ms = now;
+	}
+	yaw_tracking_active = true;
+	pid_yaw.Compute();
+}
+
 void compute_pid_and_update_motors(bool gyro_sample_updated) {
-	// Persistent Variables
 	static bool rover_is_idle = true;
 
 	// Determine State
@@ -254,7 +276,10 @@ void update_motors(bool is_turning, bool is_moving) {
 		sent.direction.left  = (velocity_desired.linear >= 0) ? 1 : -1;
 		sent.direction.right = sent.direction.left;
 		// Speed
-		apply_gyro_straight_line(sent, pre_converted_pwm, velocity_input.angular);
+		const double direction = (velocity_desired.linear >= 0) ? 1.0 : -1.0;
+		const double directed_yaw_correction = yaw_correction_output * direction;
+		sent.left_pwm  = clamp_motor_pwm(pre_converted_pwm + directed_yaw_correction);
+		sent.right_pwm = clamp_motor_pwm(pre_converted_pwm - directed_yaw_correction);
 	}
 	else {
 		sent.direction.left  = 0;
@@ -267,25 +292,10 @@ void update_motors(bool is_turning, bool is_moving) {
 
 
 
-// Linear Motion Straightening
 uint16_t clamp_motor_pwm(double value) {
 	if (value <= 0.0)	 { return 0;    }
 	if (value >= 1023.0) { return 1023; }
 	return static_cast<uint16_t>(value);
-}
-
-void apply_gyro_straight_line(Raw_Drive &command, double base_pwm, double angular_velocity) {
-	if (base_pwm <= EPSILON) {
-		command.left_pwm = 0;
-		command.right_pwm = 0;
-		return;
-	}
-
-	// Calculation
-	// const uint8_t direction = command.direction.left;
-	const double correction = gyro_straight_line_gain * angular_velocity;
-	command.left_pwm  = clamp_motor_pwm(base_pwm - correction);
-	command.right_pwm = clamp_motor_pwm(base_pwm + correction);
 }
 
 void update_pwm_request(Pwm_Request &request) {
@@ -293,14 +303,15 @@ void update_pwm_request(Pwm_Request &request) {
 	Raw_Drive command{};
 	command.direction.left  = request.direction.left;
 	command.direction.right = request.direction.right;
-	const bool is_linear = (request.direction.left != 0) && (request.direction.left == request.direction.right);
-
-	// Determine if Linear or Angular Motion
-	if (is_linear) { apply_gyro_straight_line(command, request.pwm, velocity_input.angular); }
-	else {
-		command.left_pwm  = clamp_motor_pwm(request.pwm);
-		command.right_pwm = clamp_motor_pwm(request.pwm);
-	}
+	const bool is_linear_motion =
+		(request.direction.left != 0) &&
+		(request.direction.left == request.direction.right) &&
+		(request.pwm > 0);
+	const double directed_yaw_correction = is_linear_motion
+		? yaw_correction_output * request.direction.left
+		: 0.0;
+	command.left_pwm  = clamp_motor_pwm(request.pwm + directed_yaw_correction);
+	command.right_pwm = clamp_motor_pwm(request.pwm - directed_yaw_correction);
 
 	// Send Filtered Drive
 	xQueueOverwrite(raw_drive, &command);

@@ -67,6 +67,7 @@ void odometry_setup() {
 		Serial.println("> !MPU6050 initialization failed!");
 		while (true) { vTaskDelay(pdMS_TO_TICKS(1000)); }
 	}
+	gyro_z_offset = get_gyro_calibration();
 	Serial.println("> MPU6050 initialized...");
 
 	// Interrupt Setup
@@ -228,5 +229,6 @@ double get_gyro_calibration() {
 	preferences.begin("mpu6050", true);
 	if (preferences.isKey("gyro_z_offset"))	{ result = preferences.getDouble("gyro_z_offset"); }
 	else									{ result = 0.00; }	// Default Value
+	preferences.end();
 	return result;
 }

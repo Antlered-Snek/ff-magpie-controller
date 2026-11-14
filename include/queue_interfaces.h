@@ -22,7 +22,6 @@ extern QueueHandle_t grab;
 	// Tuning
 extern QueueHandle_t telemetry_data;
 extern QueueHandle_t pid_update;
-extern QueueHandle_t cross_coupling;
 
 
 
@@ -35,6 +34,7 @@ typedef struct { uint16_t distance; } Rangefinder;
 typedef struct { 
 	struct { double kp, ki, kd; } linear;
 	struct { double kp, ki, kd; } angular;
+	struct { double kp, ki, kd; } yaw;
 } PID_Constants;
 
 typedef struct {
@@ -65,18 +65,14 @@ extern EncoderState encoder;
 
 enum class PID_ControlTarget : uint8_t {
 	Linear,
-	Angular
+	Angular,
+	Yaw
 };
 
 typedef struct {
 	PID_ControlTarget target;
 	double kp, ki, kd;
 } PID_Update;
-
-typedef struct {
-	double gain;
-} Cross_Coupling_Update;
-
 
 // Queue Setup
 inline void initialize_queue_interfaces() {
@@ -93,7 +89,6 @@ inline void initialize_queue_interfaces() {
 	pwm_request		= xQueueCreate(1, sizeof(Pwm_Request));
 	raw_drive		= xQueueCreate(1, sizeof(Raw_Drive));
 	grab			= xQueueCreate(1, sizeof(Grabber));
-	cross_coupling	= xQueueCreate(1, sizeof(Cross_Coupling_Update));
 
 	// Tuning
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));
