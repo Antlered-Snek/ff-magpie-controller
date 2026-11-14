@@ -11,7 +11,6 @@ Rangefinder lidar;
 Grabber arm;
 Battery_Voltage battery;
 const uint16_t motor_max_voltage_mv = 5400;
-const uint16_t MIN_PID_PWM = 800;
 
 // PID Variables
 Twist velocity_input;
@@ -56,8 +55,8 @@ void controller_setup() {
 	pid_linear. SetTunings(k.linear.kp , k.linear.ki , k.linear.kd);
 	pid_angular.SetTunings(k.angular.kp, k.angular.ki, k.angular.kd);
 	pid_yaw.SetTunings(k.yaw.kp, k.yaw.ki, k.yaw.kd);
-	pid_linear. SetOutputLimits(MIN_PID_PWM, 1023);
-	pid_angular.SetOutputLimits(MIN_PID_PWM, 1023);
+	pid_linear. SetOutputLimits(-1023, 1023);
+	pid_angular.SetOutputLimits(-1023, 1023);
 	pid_yaw.SetOutputLimits(-1023, 1023);
 	pid_linear. SetMode(MANUAL);
 	pid_angular.SetMode(MANUAL);
@@ -119,8 +118,12 @@ void controller_task(void *parameter) {
 		};
 
 			// Yaw Correction
-		const bool is_linear_motion = (pwm_command.direction.left != 0)	&& (pwm_command.direction.left == pwm_command.direction.right);
-		const bool command_updated = manual_pwm_control() ? pwm_command_updated : desired_command_updated;
+		const bool is_not_idle					= (pwm_command.pwm > 0) 					&& (pwm_command.direction.left != 0) 	&& (pwm_command.direction.left == pwm_command.direction.right);
+		const bool is_linear_pwm_motion			= manual_pwm_control()						&& is_not_idle;
+		const bool is_not_angular_motion		= (fabs(velocity_desired.linear) > EPSILON) && (fabs(velocity_desired.angular) <= EPSILON);
+		const bool is_linear_velocity_motion	= !manual_pwm_control() 					&& is_not_angular_motion;
+		const bool is_linear_motion				= is_linear_pwm_motion 	|| is_linear_velocity_motion;
+		const bool command_updated				= manual_pwm_control() ? pwm_command_updated : desired_command_updated;
 		update_yaw_correction_pid(is_linear_motion, command_updated, gyro_sample_updated);
 
 			// Type of Control Command
@@ -260,7 +263,8 @@ void compute_pid_and_update_motors(bool gyro_sample_updated) {
 
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent{};
-	const double pre_converted_pwm = (is_turning || is_moving) ? pwm_output : 0.0;
+	const double desired_direction = is_turning ? (velocity_desired.angular >= 0 ? 1.0 : -1.0) : (velocity_desired.linear >= 0 ? 1.0 : -1.0);
+	const double pre_converted_pwm = (is_turning || is_moving) ? pwm_output * desired_direction : 0.0;
 
 	// Determine Direction and PWM Magnitude
 	if		(is_turning) {
