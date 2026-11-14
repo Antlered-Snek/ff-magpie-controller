@@ -38,9 +38,15 @@ void odometry_task(void *parameter) {
 		xQueueOverwrite(measured_twist, &sent);
 
 		// Debug Options
-		// DEBUG_ENCODERS;
-		// DEBUG_VELOCITY;
-		// DEBUG_LINEAR_VELOCITY;
+		const int prescaler = 20;
+		static int counter = 0;
+		if (counter >= prescaler) {
+			// DEBUG_ENCODERS;
+			// DEBUG_VELOCITY;
+			DEBUG_LINEAR_VELOCITY;
+		}
+		else { counter++; }
+		
 
 		// Fixed Delay
 		vTaskDelayUntil( &xLastWakeTime, xFrequency );
@@ -157,7 +163,8 @@ double read_wheel_encoders(float delta_time) {
 	}
 
 	// Return
-    double linear_velocity  = (filtered_right_velocity + filtered_left_velocity) / 2.0;
+    // double linear_velocity  = (filtered_right_velocity + filtered_left_velocity) / 2.0;
+    double linear_velocity  = filtered_right_velocity;		// Testing purposes
 	return linear_velocity;
 }
 

@@ -11,22 +11,23 @@ WebServer server(80);
 
 const char PAGE[] PROGMEM =
 	R"HTML(<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Magpie Tuning</title><style>
-*{box-sizing:border-box}body{margin:0;padding:14px;background:#101923;color:#edf4f7;font:16px system-ui;max-width:680px;margin:auto}h1{font-size:1.4rem}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}button,input{font:inherit}button{padding:10px 4px;border:0;border-radius:8px;background:#304451;color:white}button.sel,form button{background:#55d6be;color:#09241f;font-weight:700}section,aside{margin-top:12px;padding:14px;background:#192632;border-radius:12px}section[hidden]{display:none}label{display:block;margin:10px 0;color:#b8cbd3}input{display:block;width:100%;padding:10px;margin-top:5px;background:#101923;color:white;border:1px solid #49606c;border-radius:7px}form button{width:100%;padding:12px}#pid-form{display:grid;gap:8px}.pid-mode{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.pid-mode button{width:100%;padding:12px 8px}#gyro-calibrate{width:100%;margin-top:12px;padding:12px}#gyro-calibration-status{min-height:1.5em;margin-bottom:0}aside{position:sticky;top:0;display:grid;grid-template-columns:1fr 1fr;gap:6px;z-index:1}aside b{font-variant-numeric:tabular-nums}.run{padding:8px;margin-top:10px;background:linear-gradient(90deg,#55d6be,#55d6be) no-repeat;background-size:0 100%;color:#09241f;border-radius:7px;transition:background-size linear}#msg{min-height:1em;color:#ff9a91}#toggle{width:100%;margin-top:10px;padding:12px;font-weight:700;background:#8b3434}#toggle.on{background:#267c54}.direction{display:flex;align-items:center;justify-content:space-between;gap:10px}.direction input[type=checkbox]{appearance:none;display:inline-block;width:48px;height:26px;margin:0;padding:0;border:0;border-radius:99px;background:#52636d;position:relative;cursor:pointer}.direction input[type=checkbox]:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:white;transition:transform .15s}.direction input[type=checkbox]:checked{background:#267c54}.direction input[type=checkbox]:checked:after{transform:translateX(22px)}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#101923;color:#edf4f7;font:16px system-ui;max-width:680px;margin:auto}h1{font-size:1.4rem}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}button,input{font:inherit}button{padding:10px 4px;border:0;border-radius:8px;background:#304451;color:white}button.sel,form button{background:#55d6be;color:#09241f;font-weight:700}section,aside{margin-top:12px;padding:14px;background:#192632;border-radius:12px}section[hidden]{display:none}label{display:block;margin:10px 0;color:#b8cbd3}#feedforward-field[hidden]{display:none}input{display:block;width:100%;padding:10px;margin-top:5px;background:#101923;color:white;border:1px solid #49606c;border-radius:7px}form button{width:100%;padding:12px}#pid-form{display:grid;gap:8px}.pid-mode{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.pid-mode button{width:100%;padding:12px 8px}#gyro-calibrate{width:100%;margin-top:12px;padding:12px}#gyro-calibration-status{min-height:1.5em;margin-bottom:0}aside{position:sticky;top:0;display:grid;grid-template-columns:1fr 1fr;gap:6px;z-index:1}aside b{font-variant-numeric:tabular-nums}.run{padding:8px;margin-top:10px;background:linear-gradient(90deg,#55d6be,#55d6be) no-repeat;background-size:0 100%;color:#09241f;border-radius:7px;transition:background-size linear}#msg{min-height:1em;color:#ff9a91}#toggle{width:100%;margin-top:10px;padding:12px;font-weight:700;background:#8b3434}#toggle.on{background:#267c54}.direction{display:flex;align-items:center;justify-content:space-between;gap:10px}.direction input[type=checkbox]{appearance:none;display:inline-block;width:48px;height:26px;margin:0;padding:0;border:0;border-radius:99px;background:#52636d;position:relative;cursor:pointer}.direction input[type=checkbox]:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:white;transition:transform .15s}.direction input[type=checkbox]:checked{background:#267c54}.direction input[type=checkbox]:checked:after{transform:translateX(22px)}
 </style><h1>Magpie Tuning</h1><button id="toggle" aria-pressed="false">Grabber: OFF</button><nav><button class="sel" data-v="lin">Linear</button><button data-v="ang">Angular</button><button data-v="pwm">PWM</button><button data-v="pid">Tuning</button></nav>
 <aside><strong>Telemetry</strong><span>Linear velocity (m/s) <b id="telemetry-lv">0.00</b></span><span>Angular velocity (deg/s) <b id="telemetry-av">0.00</b></span><span>Grabber state <b id="telemetry-grabber">OFF</b></span><span>Battery voltage <b id="battery">0.00 V</b></span><span>Cell 1 <b id="cell1">0.00 V</b></span><span>Cell 2 <b id="cell2">0.00 V</b></span></aside>
 <section id="lin"><form action="/api/velocity/linear"><label>Linear velocity (m/s)<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send linear command</button><div class="run" hidden></div></form></section>
 <section id="ang" hidden><form action="/api/velocity/angular"><label>Angular velocity (deg/s)<input name="value" type="number" step="any" required></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send angular command</button><div class="run" hidden></div></form></section>
 <section id="pwm" hidden><form action="/api/pwm"><label>Shared PWM speed (0-1023)<input name="pwm" type="number" min="0" max="1023" required></label><label class="direction"><span>Left direction: <b>Forward</b></span><input type="checkbox" checked><input name="left_direction" type="hidden" value="1"></label><label class="direction"><span>Right direction: <b>Forward</b></span><input type="checkbox" checked><input name="right_direction" type="hidden" value="1"></label><label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label><button>Send PWM command</button><div class="run" hidden></div></form></section>
-<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button><button type="button" data-mode="yaw">Yaw correction PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><label><span id="kd-label">Linear Kd</span><input name="kd" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><p>Yaw correction tracks integrated gyrometer yaw in radians during each linear command and drives it toward zero.</p><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
+<section id="pid" hidden><div class="pid-mode"><button type="button" class="sel" data-mode="linear">Linear PID</button><button type="button" data-mode="angular">Angular PID</button><button type="button" data-mode="yaw">Yaw correction PID</button></div><form id="pid-form" action="/api/tuning"><input type="hidden" name="mode" value="linear"><label><span id="kp-label">Linear Kp</span><input name="kp" type="number" step="any" required></label><label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label><label><span id="kd-label">Linear Kd</span><input name="kd" type="number" step="any" required></label><label id="feedforward-field"><span id="feedforward-label">Linear feedforward</span><input name="kff" type="number" step="any" required></label><button>Update selected PID constants</button><button type="button" id="save-pid">Save selected PID constants</button></form><p>Yaw correction tracks integrated gyrometer yaw in radians during each linear command and drives it toward zero.</p><button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button><p id="gyro-calibration-status" role="status"></p></section><p id="msg" role="status"></p><small>Update values to apply them now; save after tuning results are satisfactory.</small>
 <script>
 const buttons=[...document.querySelectorAll('nav button')],msg=document.querySelector('#msg');
 buttons.forEach(b=>b.onclick=()=>{buttons.forEach(x=>x.classList.toggle('sel',x===b));document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.v)});
-const pidForm=document.querySelector('#pid-form'),pidModes=[...document.querySelectorAll('.pid-mode button')],pidValues={linear:['','',''],angular:['','',''],yaw:['','','']},pidNames={linear:'Linear',angular:'Angular',yaw:'Yaw correction'};
+const pidForm=document.querySelector('#pid-form'),pidModes=[...document.querySelectorAll('.pid-mode button')],pidValues={linear:['','',''],angular:['','',''],yaw:['','','']},pidNames={linear:'Linear',angular:'Angular',yaw:'Yaw correction'},feedforwardValues={linear:'',angular:''},feedforwardField=document.querySelector('#feedforward-field');
 pidForm.elements.kp.oninput=()=>pidValues[pidForm.elements.mode.value][0]=pidForm.elements.kp.value;
 pidForm.elements.ki.oninput=()=>pidValues[pidForm.elements.mode.value][1]=pidForm.elements.ki.value;
 pidForm.elements.kd.oninput=()=>pidValues[pidForm.elements.mode.value][2]=pidForm.elements.kd.value;
-pidModes.forEach(b=>b.onclick=()=>{let previousMode=pidForm.elements.mode.value;pidValues[previousMode]=[pidForm.elements.kp.value,pidForm.elements.ki.value,pidForm.elements.kd.value];pidModes.forEach(x=>x.classList.toggle('sel',x===b));pidForm.elements.mode.value=b.dataset.mode;pidForm.elements.kp.value=pidValues[b.dataset.mode][0];pidForm.elements.ki.value=pidValues[b.dataset.mode][1];pidForm.elements.kd.value=pidValues[b.dataset.mode][2];document.querySelector('#kp-label').textContent=`${pidNames[b.dataset.mode]} Kp`;document.querySelector('#ki-label').textContent=`${pidNames[b.dataset.mode]} Ki`;document.querySelector('#kd-label').textContent=`${pidNames[b.dataset.mode]} Kd`});
-async function loadPidValues(){try{let r=await fetch('/api/tuning/status');if(!r.ok)throw Error('Tuning status request failed');let s=await r.json();pidValues.linear=[String(s.linear.kp),String(s.linear.ki),String(s.linear.kd)];pidValues.angular=[String(s.angular.kp),String(s.angular.ki),String(s.angular.kd)];pidValues.yaw=[String(s.yaw.kp),String(s.yaw.ki),String(s.yaw.kd)];pidForm.elements.kp.value=pidValues.linear[0];pidForm.elements.ki.value=pidValues.linear[1];pidForm.elements.kd.value=pidValues.linear[2]}catch(e){msg.textContent='Could not load current tuning values'}}
+pidForm.elements.kff.oninput=()=>feedforwardValues[pidForm.elements.mode.value]=pidForm.elements.kff.value;
+pidModes.forEach(b=>b.onclick=()=>{let previousMode=pidForm.elements.mode.value;pidValues[previousMode]=[pidForm.elements.kp.value,pidForm.elements.ki.value,pidForm.elements.kd.value];if(previousMode!=='yaw')feedforwardValues[previousMode]=pidForm.elements.kff.value;pidModes.forEach(x=>x.classList.toggle('sel',x===b));pidForm.elements.mode.value=b.dataset.mode;pidForm.elements.kp.value=pidValues[b.dataset.mode][0];pidForm.elements.ki.value=pidValues[b.dataset.mode][1];pidForm.elements.kd.value=pidValues[b.dataset.mode][2];const usesFeedforward=b.dataset.mode!=='yaw';feedforwardField.hidden=!usesFeedforward;pidForm.elements.kff.required=usesFeedforward;if(usesFeedforward){pidForm.elements.kff.value=feedforwardValues[b.dataset.mode];document.querySelector('#feedforward-label').textContent=`${pidNames[b.dataset.mode]} feedforward`}document.querySelector('#kp-label').textContent=`${pidNames[b.dataset.mode]} Kp`;document.querySelector('#ki-label').textContent=`${pidNames[b.dataset.mode]} Ki`;document.querySelector('#kd-label').textContent=`${pidNames[b.dataset.mode]} Kd`});
+async function loadPidValues(){try{let r=await fetch('/api/tuning/status');if(!r.ok)throw Error('Tuning status request failed');let s=await r.json();pidValues.linear=[String(s.linear.kp),String(s.linear.ki),String(s.linear.kd)];pidValues.angular=[String(s.angular.kp),String(s.angular.ki),String(s.angular.kd)];pidValues.yaw=[String(s.yaw.kp),String(s.yaw.ki),String(s.yaw.kd)];feedforwardValues.linear=String(s.linear.kff);feedforwardValues.angular=String(s.angular.kff);const mode=pidForm.elements.mode.value;pidForm.elements.kp.value=pidValues[mode][0];pidForm.elements.ki.value=pidValues[mode][1];pidForm.elements.kd.value=pidValues[mode][2];if(mode!=='yaw')pidForm.elements.kff.value=feedforwardValues[mode]}catch(e){msg.textContent='Could not load current tuning values'}}
 loadPidValues();
 const gyroCalibrationButton=document.querySelector('#gyro-calibrate'),gyroCalibrationStatus=document.querySelector('#gyro-calibration-status');let gyroCalibrationActive=false;
 gyroCalibrationButton.onclick=async()=>{if(gyroCalibrationActive)return;gyroCalibrationActive=true;gyroCalibrationButton.disabled=true;gyroCalibrationButton.textContent='Calibrating...';gyroCalibrationStatus.textContent='Gyrometer calibration running...';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{let r=await fetch('/api/tuning/gyro',{method:'POST'}),j=await r.json();if(!r.ok)throw Error(j.error||'Gyrometer calibration failed');gyroCalibrationStatus.textContent=j.message}catch(e){gyroCalibrationStatus.textContent=e.message||'Connection failed'}finally{gyroCalibrationActive=false;gyroCalibrationButton.disabled=false;gyroCalibrationButton.textContent='Start gyrometer calibration'}};
@@ -71,20 +72,24 @@ bool readPidUpdate(PID_Constants &constants, PID_Update &update) {
 		return false;
 	}
 	String mode = server.arg("mode");
-	const bool failed_to_read_pid = !readDouble("kp", update.kp) || !readDouble("ki", update.ki) || !readDouble("kd", update.kd) ;
+	const bool failed_to_read_pid = !readDouble("kp", update.kp) || !readDouble("ki", update.ki) || !readDouble("kd", update.kd);
 	if (failed_to_read_pid) { return false; }
 	if (mode == "linear") {
+		if (!readDouble("kff", update.kff)) { return false; }
 		update.target = PID_ControlTarget::Linear;
 		constants.linear.kp = update.kp;
 		constants.linear.ki = update.ki;
 		constants.linear.kd = update.kd;
+		constants.linear.kff = update.kff;
 		return true;
 	}
 	if (mode == "angular") {
+		if (!readDouble("kff", update.kff)) { return false; }
 		update.target = PID_ControlTarget::Angular;
 		constants.angular.kp = update.kp;
 		constants.angular.ki = update.ki;
 		constants.angular.kd = update.kd;
+		constants.angular.kff = update.kff;
 		return true;
 	}
 	if (mode == "yaw") {
@@ -204,12 +209,12 @@ void action_tuning(bool save) {
 	PID_Constants constants = pilot_state.pid_constants;
 	PID_Update update{};
 	if (!readPidUpdate(constants, update)) {
-		sendError("Choose a PID loop and enter finite Kp/Ki/Kd constants.");
+		sendError("Enter finite PID constants");
 		return;
 	}
 	pilot_state.pid_constants = constants;
 
-	if (save) {	store_pid_constants(update.kp, update.ki, update.kd, update.target); }
+	if (save) {	store_pid_constants(update.kp, update.ki, update.kd, update.target, update.kff); }
 	BaseType_t queueResult = xQueueOverwrite(pid_update, &update);
 
 	// Determine Target PID Loop
@@ -218,9 +223,9 @@ void action_tuning(bool save) {
 	else if (update.target == PID_ControlTarget::Angular)	{ target = "angular"; }
 	else													{ target = "yaw correction"; }
 
-	Serial.printf(save ? "DEBUG Saved %s PID: kp=%.5g ki=%.5g kd=%.5g queue=%s\n"
-					   : "DEBUG Web %s PID: kp=%.5g ki=%.5g kd=%.5g queue=%s\n",
-				 target, update.kp, update.ki, update.kd,
+	Serial.printf(save ? "DEBUG Saved %s PID: kp=%.5g ki=%.5g kd=%.5g ff=%.5g queue=%s\n"
+					   : "DEBUG Web %s PID: kp=%.5g ki=%.5g kd=%.5g ff=%.5g queue=%s\n",
+				 target, update.kp, update.ki, update.kd, update.kff,
 				 queueResult == pdPASS ? "OK" : "FAILED");
 	if (queueResult != pdPASS) {
 		server.send(500, "application/json",
@@ -244,15 +249,17 @@ void action_gyro_calibration() {
 void action_pid_status() {
 	char json[512];
 	snprintf(json, sizeof(json),
-			 "{\"linear\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g},"
-			 "\"angular\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g},"
+			 "{\"linear\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g,\"kff\":%.17g},"
+			 "\"angular\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g,\"kff\":%.17g},"
 			 "\"yaw\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g}}",
 			 pilot_state.pid_constants.linear.kp,
 			 pilot_state.pid_constants.linear.ki,
 			 pilot_state.pid_constants.linear.kd,
+			 pilot_state.pid_constants.linear.kff,
 			 pilot_state.pid_constants.angular.kp,
 			 pilot_state.pid_constants.angular.ki,
 			 pilot_state.pid_constants.angular.kd,
+			 pilot_state.pid_constants.angular.kff,
 			 pilot_state.pid_constants.yaw.kp,
 			 pilot_state.pid_constants.yaw.ki,
 			 pilot_state.pid_constants.yaw.kd);

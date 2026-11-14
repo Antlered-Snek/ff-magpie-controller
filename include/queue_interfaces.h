@@ -32,8 +32,8 @@ typedef struct { bool state; } Grabber;
 typedef struct { uint16_t distance; } Rangefinder;
 
 typedef struct { 
-	struct { double kp, ki, kd; } linear;
-	struct { double kp, ki, kd; } angular;
+	struct { double kp, ki, kd, kff; } linear;
+	struct { double kp, ki, kd, kff; } angular;
 	struct { double kp, ki, kd; } yaw;
 } PID_Constants;
 
@@ -71,7 +71,7 @@ enum class PID_ControlTarget : uint8_t {
 
 typedef struct {
 	PID_ControlTarget target;
-	double kp, ki, kd;
+	double kp, ki, kd, kff;
 } PID_Update;
 
 // Queue Setup

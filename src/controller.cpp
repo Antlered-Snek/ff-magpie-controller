@@ -20,11 +20,14 @@ double accumulated_yaw = 0.0;
 double yaw_correction_output = 0.0;
 double yaw_setpoint = 0.0;
 
+// Feedforward constants (Custom)
+double linear_kff  = 0.0;
+double angular_kff = 0.0;
+
 // PID Loops
 PID pid_linear (&velocity_input.linear , &pwm_output, &velocity_desired.linear,  1.0, 0.01, 0.0, DIRECT);
 PID pid_angular(&velocity_input.angular, &pwm_output, &velocity_desired.angular, 1.0, 0.01, 0.0, DIRECT);
 PID pid_yaw    (&accumulated_yaw, &yaw_correction_output, &yaw_setpoint, 1.0, 0.01, 0.0, DIRECT);
-
 
 
 
@@ -46,9 +49,11 @@ void controller_setup() {
 
 	// Getting PID Constants
 	PID_Constants k;
-	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear);
-	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular);
+	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear, &k.linear.kff);
+	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular, &k.angular.kff);
 	get_pid_constants(&k.yaw.kp, &k.yaw.ki, &k.yaw.kd, PID_ControlTarget::Yaw);
+	linear_kff  = k.linear.kff;
+	angular_kff = k.angular.kff;
 	Serial.println("> PID Constants loaded into memory...");
 	
 	// PID Setup
@@ -96,9 +101,9 @@ void controller_task(void *parameter) {
 		PID_Update k;
 		const bool pid_constants_were_updated = (xQueueReceive(pid_update, &k, 0) == pdPASS); 
 		if (pid_constants_were_updated) {
-			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear .SetTunings(k.kp, k.ki, k.kd); }
-			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); }
-			else if (k.target == PID_ControlTarget::Yaw    ) { pid_yaw    .SetTunings(k.kp, k.ki, k.kd); }
+			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear.SetTunings(k.kp, k.ki, k.kd); linear_kff = k.kff; }
+			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); angular_kff = k.kff; }
+			else if (k.target == PID_ControlTarget::Yaw)	 { pid_yaw.SetTunings(k.kp, k.ki, k.kd); }
 		}
 
 
@@ -151,7 +156,7 @@ void controller_task(void *parameter) {
 
 
 // Function Definitions
-void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target) {
+void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target, double *kff) {
 	
 	// Choosing the PID preference namespace
 	Preferences preferences;
@@ -170,10 +175,16 @@ void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget tar
 		*ki = 0.01;
 		*kd = 0.0;
 	}
+
+	// Feedforward
+	if (kff != nullptr) {
+		if (preferences.isKey("kff"))	{ *kff = preferences.getDouble("kff"); }
+		else							{ *kff = 0.0; }
+	}
 	preferences.end();
 }
 
-void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target) {
+void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target, double kff) {
 
 	// Choosing the PID preference namespace
 	Preferences preferences;
@@ -185,6 +196,7 @@ void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget targ
 	preferences.putDouble("kp", kp);
 	preferences.putDouble("ki", ki);
 	preferences.putDouble("kd", kd);
+	if (target != PID_ControlTarget::Yaw) { preferences.putDouble("kff", kff); }
 	preferences.end();
 }
 
@@ -263,8 +275,18 @@ void compute_pid_and_update_motors(bool gyro_sample_updated) {
 
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent{};
-	const double desired_direction = is_turning ? (velocity_desired.angular >= 0 ? 1.0 : -1.0) : (velocity_desired.linear >= 0 ? 1.0 : -1.0);
-	const double pre_converted_pwm = (is_turning || is_moving) ? pwm_output * desired_direction : 0.0;
+	double desired_direction;
+	double feedforward_output;
+	if		(is_turning) {
+		desired_direction  = (velocity_desired.angular >= 0) ? 1.0 : -1.0;
+		feedforward_output = angular_kff * velocity_desired.angular;
+	}
+	else if (is_moving) {
+		desired_direction  = (velocity_desired.linear >= 0) ? 1.0 : -1.0;
+		feedforward_output = linear_kff * velocity_desired.linear;
+	}
+	const double pre_converted_pwm = (is_turning || is_moving) ? ((pwm_output + feedforward_output) * desired_direction) : 0.0;
+
 
 	// Determine Direction and PWM Magnitude
 	if		(is_turning) {
