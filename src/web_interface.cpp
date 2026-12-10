@@ -42,12 +42,15 @@ bool readPidUpdate(PID_Constants &constants, PID_Update &update) {
 
 	// Check if updated constants are valid
 	String mode = server.arg("mode");
-	const bool failed_to_read_pid = !readDouble("kp", update.kp) || !readDouble("ki", update.ki) || !readDouble("kd", update.kd);
+	const bool failed_to_read_pid =
+		!readDouble("kp", update.kp) ||
+		!readDouble("ki", update.ki) ||
+		!readDouble("kd", update.kd);
 	if (failed_to_read_pid) { return false; }
 	
 	// Getting PID Constants
 	if (mode == "linear") {
-		if (!readDouble("kff", update.kvf)) { return false; }
+		if (!readDouble("kvf", update.kvf) || !readDouble("ksf", update.ksf)) { return false; }
 		update.target = PID_ControlTarget::Linear;
 		constants.linear.kp  = update.kp;
 		constants.linear.ki  = update.ki;
@@ -57,7 +60,7 @@ bool readPidUpdate(PID_Constants &constants, PID_Update &update) {
 		return true;
 	}
 	if (mode == "angular") {
-		if (!readDouble("kff", update.kvf)) { return false; }
+		if (!readDouble("kvf", update.kvf) || !readDouble("ksf", update.ksf)) { return false; }
 		update.target = PID_ControlTarget::Angular;
 		constants.angular.kp  = update.kp;
 		constants.angular.ki  = update.ki;
