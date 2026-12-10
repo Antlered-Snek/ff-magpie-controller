@@ -22,6 +22,7 @@ extern QueueHandle_t grab;
 	// Tuning
 extern QueueHandle_t telemetry_data;
 extern QueueHandle_t pid_update;
+extern QueueHandle_t cutoff_update;
 
 
 
@@ -32,8 +33,8 @@ typedef struct { bool state; } Grabber;
 typedef struct { uint16_t distance; } Rangefinder;
 
 typedef struct { 
-	struct { double kp, ki, kd, kff; } linear;
-	struct { double kp, ki, kd, kff; } angular;
+	struct { double kp, ki, kd, kvf, ksf; } linear;
+	struct { double kp, ki, kd, kvf, ksf; } angular;
 	struct { double kp, ki, kd; } yaw;
 } PID_Constants;
 
@@ -71,8 +72,30 @@ enum class PID_ControlTarget : uint8_t {
 
 typedef struct {
 	PID_ControlTarget target;
-	double kp, ki, kd, kff;
+	double kp, ki, kd, kvf, ksf;
 } PID_Update;
+
+typedef struct {
+	double kvf, ksf;
+} Feedforward_Constants;
+
+enum class DSPTarget : uint8_t {
+	None,
+	Encoder,
+	Gyrometer
+};
+
+typedef struct {
+	double samples[512] = {};
+	uint16_t sample_count = 0;
+	double sample_frequency_hz = 0.0;
+	DSPTarget target = DSPTarget::None;
+} FFT_Samples;
+
+typedef struct {
+	double cutoff_freq_hz;
+	DSPTarget target = DSPTarget::None;
+} Cutoff_Update;
 
 // Queue Setup
 inline void initialize_queue_interfaces() {
@@ -93,6 +116,7 @@ inline void initialize_queue_interfaces() {
 	// Tuning
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));
 	pid_update		= xQueueCreate(1, sizeof(PID_Update));
+	cutoff_update	= xQueueCreate(1, sizeof(Cutoff_Update));
 
 	Serial.println("Queue Interfaces initialized...");
 }

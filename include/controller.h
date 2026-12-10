@@ -20,8 +20,9 @@ extern Twist velocity_desired;
 extern double pwm_output;
 
 // Feedforward Constants (Custom)
-extern double linear_kff;
-extern double angular_kff;
+extern Feedforward_Constants  linear_ff;
+extern Feedforward_Constants angular_ff;
+
 
 // PID Loops
 extern PID pid_linear;
@@ -37,8 +38,8 @@ extern TaskHandle_t controller_xHandle;
 
 // Function Declarations
 	// Control Constants
-void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target, double *kff = nullptr);
-void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target, double kff = 0.0);
+void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target, double *kvf = nullptr, double *ksf = nullptr);
+void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target, double kvf = 0.0, double ksf = 0.0);
 uint16_t clamp_motor_pwm(double value);
 void update_pwm_request(Pwm_Request &request);
 

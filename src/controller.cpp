@@ -21,8 +21,8 @@ double yaw_correction_output = 0.0;
 double yaw_setpoint = 0.0;
 
 // Feedforward constants (Custom)
-double linear_kff  = 0.0;
-double angular_kff = 0.0;
+Feedforward_Constants linear_ff;
+Feedforward_Constants angular_ff;
 
 // PID Loops
 PID pid_linear (&velocity_input.linear , &pwm_output, &velocity_desired.linear,  1.0, 0.01, 0.0, DIRECT);
@@ -49,11 +49,13 @@ void controller_setup() {
 
 	// Getting PID Constants
 	PID_Constants k;
-	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear, &k.linear.kff);
-	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular, &k.angular.kff);
+	get_pid_constants(&k.linear.kp, &k.linear.ki, &k.linear.kd, PID_ControlTarget::Linear, &k.linear.kvf, &k.linear.ksf);
+	get_pid_constants(&k.angular.kp, &k.angular.ki, &k.angular.kd, PID_ControlTarget::Angular, &k.angular.kvf, &k.angular.ksf);
 	get_pid_constants(&k.yaw.kp, &k.yaw.ki, &k.yaw.kd, PID_ControlTarget::Yaw);
-	linear_kff  = k.linear.kff;
-	angular_kff = k.angular.kff;
+	linear_ff. kvf = k.linear. kvf;
+	linear_ff. ksf = k.linear. ksf;
+	angular_ff.kvf = k.angular.kvf;
+	angular_ff.ksf = k.angular.ksf;
 	Serial.println("> PID Constants loaded into memory...");
 	
 	// PID Setup
@@ -101,8 +103,8 @@ void controller_task(void *parameter) {
 		PID_Update k;
 		const bool pid_constants_were_updated = (xQueueReceive(pid_update, &k, 0) == pdPASS); 
 		if (pid_constants_were_updated) {
-			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear.SetTunings(k.kp, k.ki, k.kd); linear_kff = k.kff; }
-			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); angular_kff = k.kff; }
+			if 		(k.target == PID_ControlTarget::Linear ) { pid_linear.SetTunings(k.kp, k.ki, k.kd);  linear_ff.kvf = k.kvf;  linear_ff.ksf = k.ksf;  }
+			else if (k.target == PID_ControlTarget::Angular) { pid_angular.SetTunings(k.kp, k.ki, k.kd); angular_ff.ksf = k.kvf; angular_ff.ksf = k.ksf; }
 			else if (k.target == PID_ControlTarget::Yaw)	 { pid_yaw.SetTunings(k.kp, k.ki, k.kd); }
 		}
 
@@ -156,7 +158,7 @@ void controller_task(void *parameter) {
 
 
 // Function Definitions
-void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target, double *kff) {
+void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget target, double *kvf, double *ksf) {
 	
 	// Choosing the PID preference namespace
 	Preferences preferences;
@@ -177,14 +179,18 @@ void get_pid_constants(double *kp, double *ki, double *kd, PID_ControlTarget tar
 	}
 
 	// Feedforward
-	if (kff != nullptr) {
-		if (preferences.isKey("kff"))	{ *kff = preferences.getDouble("kff"); }
-		else							{ *kff = 0.0; }
+	if (kvf != nullptr) {
+		if (preferences.isKey("kvf"))	{ *kvf = preferences.getDouble("kvf"); }
+		else							{ *kvf = 0.0; }
+	}
+	if (ksf != nullptr) {
+		if (preferences.isKey("ksf"))	{ *ksf = preferences.getDouble("ksf"); }
+		else							{ *ksf = 0.0; }
 	}
 	preferences.end();
 }
 
-void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target, double kff) {
+void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget target, double kvf, double ksf) {
 
 	// Choosing the PID preference namespace
 	Preferences preferences;
@@ -192,11 +198,16 @@ void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget targ
 	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
 	else if (target == PID_ControlTarget::Yaw    ) { preferences.begin("yaw-pid", false); }
 	
-	// Storing kp and ki
+	// Storing PID Constants
 	preferences.putDouble("kp", kp);
 	preferences.putDouble("ki", ki);
 	preferences.putDouble("kd", kd);
-	if (target != PID_ControlTarget::Yaw) { preferences.putDouble("kff", kff); }
+
+	// Storing Feedforward Constants
+	if (target != PID_ControlTarget::Yaw) {
+		preferences.putDouble("kvf", kvf);
+		preferences.putDouble("ksf", ksf);
+	}
 	preferences.end();
 }
 
@@ -279,11 +290,11 @@ void update_motors(bool is_turning, bool is_moving) {
 	double feedforward_output;
 	if		(is_turning) {
 		desired_direction  = (velocity_desired.angular >= 0) ? 1.0 : -1.0;
-		feedforward_output = angular_kff * velocity_desired.angular;
+		feedforward_output = (angular_ff.kvf * velocity_desired.angular) + angular_ff.ksf;
 	}
 	else if (is_moving) {
 		desired_direction  = (velocity_desired.linear >= 0) ? 1.0 : -1.0;
-		feedforward_output = linear_kff * velocity_desired.linear;
+		feedforward_output = (linear_ff.kvf * velocity_desired.linear) + linear_ff.kvf;
 	}
 	const double pre_converted_pwm = (is_turning || is_moving) ? ((pwm_output + feedforward_output) * desired_direction) : 0.0;
 

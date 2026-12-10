@@ -14,10 +14,24 @@
 #define GYRO_Z_FILTER_ALPHA			0.8
 #define GYRO_Z_CALIBRATION_SAMPLES	500
 
-
+// Constants
+constexpr double ODOMETRY_SAMPLE_FREQUENCY_HZ = 50.0;
+constexpr uint16_t SENSOR_SAMPLE_CAPACITY = 512;
+constexpr double GYRO_SCALE_250 = 131.0;
 
 // Variables
+	// Main
 extern double gyro_z_offset;
+	// FFT (Index is shown in get_sensor_index)
+extern SemaphoreHandle_t sensor_samples_mutex;
+extern double sensor_samples[2][SENSOR_SAMPLE_CAPACITY];
+extern uint16_t sensor_sample_write_index[2];
+extern uint16_t sensor_sample_count[2];
+	// Cutoff Frequency Update
+extern double gyro_z_filter_alpha;
+extern double wheel_speed_filter_alpha;
+extern double filtered_gyro_z_raw;
+
 
 // Task
 void odometry_setup();
@@ -36,25 +50,30 @@ void IRAM_ATTR  left_encoder_ISR();
 bool init_mpu6050();
 int16_t read_gyro_z_raw();
 inline double read_gyro_z_filtered_raw();
-inline double read_gyro_z_rads();
+double read_gyro_z_rads();
+inline double filter_gyro_z_raw(double gyro_z);
 void calibrate_gyro_z();
 double get_gyro_calibration();
+bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha);
+bool get_sensor_samples(DSPTarget target, FFT_Samples &samples);
+	// FFT
+bool get_sensor_index(DSPTarget target, uint8_t &index);
+bool get_sensor_samples(DSPTarget target, FFT_Samples &samples);
+void record_sensor_sample(DSPTarget target, double sample);
+	// Cutoff Frequency Update
+bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha);
+void process_cutoff_update();
+double get_cutoff_frequency(DSPTarget target);
+bool store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target);
 
 
 
-
-// Function Definition
-double read_gyro_z_filtered_raw() {
-	static double filtered_gyro_z_raw = 0.0;
-    double gyro_z = read_gyro_z_raw();
-	filtered_gyro_z_raw += GYRO_Z_FILTER_ALPHA * (gyro_z - filtered_gyro_z_raw);
-    return filtered_gyro_z_raw;
+// Function Definitions
+double filter_gyro_z_raw(double gyro_z) {
+	filtered_gyro_z_raw += gyro_z_filter_alpha * (gyro_z - filtered_gyro_z_raw);
+	return filtered_gyro_z_raw;
 }
 
-double read_gyro_z_rads() {
-	// Sensitivity scale factor for +/- 250 deg/s (default state)
-	const double GYRO_SCALE_250 = 131.0;
-	double gyro_z = read_gyro_z_filtered_raw() - gyro_z_offset;
-	double gyro_rads = (gyro_z / GYRO_SCALE_250) * DEG_TO_RAD;
-	return gyro_rads;
+double read_gyro_z_filtered_raw() {
+	return filter_gyro_z_raw(read_gyro_z_raw());
 }

@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <cmath>
 #include "odometry.h"
 #include "pins.h"
 
@@ -12,8 +13,66 @@
 #define DEBUG_LINEAR_VELOCITY 	Serial.printf("Linear Velocity: %6.2fm/s    |    Left: %6.2fm/s   Right: %6.2fm/s\n", sent.linear, encoder.velocities.left, encoder.velocities.right)
 
 
+
+// Variables
+	// Main
 double gyro_z_offset = 0.0;
 TaskHandle_t odometry_xHandle = NULL;
+
+	// FFT (Index is shown in get_sensor_index)
+SemaphoreHandle_t sensor_samples_mutex = nullptr;
+double sensor_samples[2][SENSOR_SAMPLE_CAPACITY]{};
+uint16_t sensor_sample_write_index[2]{};
+uint16_t sensor_sample_count[2]{};
+
+	// Cutoff Frequency Update
+double gyro_z_filter_alpha = GYRO_Z_FILTER_ALPHA;
+double wheel_speed_filter_alpha = 0.2;
+double filtered_gyro_z_raw = 0.0;
+
+double get_cutoff_frequency(DSPTarget target) {
+	Preferences preferences;
+	bool preferences_opened;
+	if (target == DSPTarget::Encoder) {
+		preferences_opened = preferences.begin("encoder-lpf", false);
+	} else if (target == DSPTarget::Gyrometer) {
+		preferences_opened = preferences.begin("gyro-lpf", false);
+	} else {
+		return 0.0;
+	}
+	if (!preferences_opened) {
+		Serial.println("Could not open filter preferences.");
+		return 0.0;
+	}
+
+	const double cutoff_freq_hz = preferences.isKey("cutoff")
+		? preferences.getDouble("cutoff")
+		: 0.0;
+	preferences.end();
+	return cutoff_freq_hz;
+}
+
+bool store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target) {
+	Preferences preferences;
+	if (target == DSPTarget::Encoder) {
+		if (!preferences.begin("encoder-lpf", false)) { return false; }
+	} else if (target == DSPTarget::Gyrometer) {
+		if (!preferences.begin("gyro-lpf", false)) { return false; }
+	} else {
+		return false;
+	}
+
+	const size_t bytes_written = preferences.putDouble("cutoff", cutoff_freq_hz);
+	preferences.end();
+	return bytes_written == sizeof(cutoff_freq_hz);
+}
+
+
+
+
+
+
+
 
 
 // Task
@@ -21,9 +80,11 @@ void odometry_task(void *parameter) {
 	// Time
 	static constexpr TickType_t xFrequency = pdMS_TO_TICKS(20);     // Consistent 50Hz, 20ms every loop
 	static TickType_t xLastWakeTime = xTaskGetTickCount();
-	const double delta_time = 0.02;
+	const double delta_time = 1.0 / ODOMETRY_SAMPLE_FREQUENCY_HZ;
 
 	while (true) {
+		process_cutoff_update();
+
 		// Read Data
 		Twist sent;
 		sent.angular = read_gyro_z_rads();
@@ -68,6 +129,29 @@ void odometry_setup() {
 	encoder.velocities.left  = 0.0;
 	encoder.velocities.right = 0.0;
 	Serial.println("> Encoder Object initialized...");
+	double cutoff_frequency;
+	double alpha;
+	cutoff_frequency = get_cutoff_frequency(DSPTarget::Encoder);
+	if (cutoff_frequency != 0.0) {
+		if (calculate_alpha(cutoff_frequency, ODOMETRY_SAMPLE_FREQUENCY_HZ, alpha)) {
+			wheel_speed_filter_alpha = alpha;
+		} else {
+			Serial.println("Stored encoder cutoff is invalid; retaining default filter alpha.");
+		}
+	}
+	cutoff_frequency = get_cutoff_frequency(DSPTarget::Gyrometer);
+	if (cutoff_frequency != 0.0) {
+		if (calculate_alpha(cutoff_frequency, ODOMETRY_SAMPLE_FREQUENCY_HZ, alpha)) {
+			gyro_z_filter_alpha = alpha;
+		} else {
+			Serial.println("Stored gyrometer cutoff is invalid; retaining default filter alpha.");
+		}
+	}
+
+	sensor_samples_mutex = xSemaphoreCreateMutex();
+	if (sensor_samples_mutex == nullptr) {
+		Serial.println("> Sensor sample mutex creation failed!");
+	}
 	
 	if (!init_mpu6050()) {
 		Serial.println("> !MPU6050 initialization failed!");
@@ -100,18 +184,6 @@ void odometry_setup() {
 	);
 	Serial.println("Odometry Task created!\n\n");
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -148,12 +220,12 @@ double read_wheel_encoders(float delta_time) {
 
 	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction ) / delta_time;
 	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction) / delta_time;
+	record_sensor_sample(DSPTarget::Encoder, right_velocity);
 
-	const double alpha = 0.2;
 	static double filtered_left_velocity  = 0.0;
 	static double filtered_right_velocity = 0.0;
-	filtered_left_velocity	+= alpha * (left_velocity  - filtered_left_velocity);
-	filtered_right_velocity	+= alpha * (right_velocity - filtered_right_velocity);
+	filtered_left_velocity	+= wheel_speed_filter_alpha * (left_velocity  - filtered_left_velocity);
+	filtered_right_velocity	+= wheel_speed_filter_alpha * (right_velocity - filtered_right_velocity);
 
 	// Safely store wheel velocities
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
@@ -199,11 +271,17 @@ int16_t read_gyro_z_raw() {
 	// Point to the Gyro Z high register
 	Wire.beginTransmission(MPU6050_ADDR);
 	Wire.write(MPU6050_GYRO_ZOUT_H);
-	if (Wire.endTransmission(false) != 0) {	return 0; }
+	if (Wire.endTransmission(false) != 0) {
+		xSemaphoreGive(i2c_semaphore);
+		return 0;
+	}
 
 	// Request 2 bytes (High and Low for Z-axis)
 	uint8_t bytesReceived = Wire.requestFrom((uint8_t)MPU6050_ADDR, (size_t)2);
-	if (bytesReceived != 2) { return 0; }
+	if (bytesReceived != 2) {
+		xSemaphoreGive(i2c_semaphore);
+		return 0;
+	}
 
 	// Interpret bytes
 	uint16_t raw = ((uint16_t)Wire.read() << 8) | Wire.read();
@@ -211,6 +289,15 @@ int16_t read_gyro_z_raw() {
     int32_t gyro_z = (raw & 0x8000) ? (int32_t)raw - 0x10000 : raw;
     gyro_z = -gyro_z;
 	return gyro_z;
+}
+
+
+double read_gyro_z_rads() {
+	const double gyro_z_raw = read_gyro_z_raw();
+	const double gyro_z = gyro_z_raw - gyro_z_offset;
+	record_sensor_sample(DSPTarget::Gyrometer, (gyro_z / GYRO_SCALE_250) * DEG_TO_RAD);
+	const double filtered_gyro_z = filter_gyro_z_raw(gyro_z_raw) - gyro_z_offset;
+	return (filtered_gyro_z / GYRO_SCALE_250) * DEG_TO_RAD;
 }
 
 void calibrate_gyro_z() {
@@ -239,3 +326,117 @@ double get_gyro_calibration() {
 	preferences.end();
 	return result;
 }
+
+
+
+	// FFT
+bool get_sensor_index(DSPTarget target, uint8_t &index) {
+	if (target == DSPTarget::Encoder) {
+		index = 0;
+		return true;
+	}
+	if (target == DSPTarget::Gyrometer) {
+		index = 1;
+		return true;
+	}
+	return false;
+}
+
+bool get_sensor_samples(DSPTarget target, FFT_Samples &samples) {
+	uint8_t index;
+	if (sensor_samples_mutex == nullptr || !get_sensor_index(target, index) ||
+		xSemaphoreTake(sensor_samples_mutex, pdMS_TO_TICKS(50)) != pdPASS) {
+		return false;
+	}
+
+	samples.target = target;
+	samples.sample_frequency_hz = ODOMETRY_SAMPLE_FREQUENCY_HZ;
+	samples.sample_count = sensor_sample_count[index];
+	const uint16_t first_sample =
+		(sensor_sample_write_index[index] + SENSOR_SAMPLE_CAPACITY - samples.sample_count) %
+		SENSOR_SAMPLE_CAPACITY;
+	for (uint16_t i = 0; i < samples.sample_count; ++i) {
+		samples.samples[i] =
+			sensor_samples[index][(first_sample + i) % SENSOR_SAMPLE_CAPACITY];
+	}
+	xSemaphoreGive(sensor_samples_mutex);
+
+	return true;
+}
+
+void record_sensor_sample(DSPTarget target, double sample) {
+	// Process that gathers samples from sensors
+
+	uint8_t index;
+	if (sensor_samples_mutex == nullptr || !get_sensor_index(target, index)) { return; }
+
+	// Safely record sensor data
+	xSemaphoreTake(sensor_samples_mutex, portMAX_DELAY);
+	sensor_samples[index][sensor_sample_write_index[index]] = sample;
+	sensor_sample_write_index[index] = (sensor_sample_write_index[index] + 1) % SENSOR_SAMPLE_CAPACITY;
+	if (sensor_sample_count[index] < SENSOR_SAMPLE_CAPACITY) { ++sensor_sample_count[index]; }
+	xSemaphoreGive(sensor_samples_mutex);
+}
+
+
+	// Cutoff Frequency Update
+bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha) {
+
+	// Return on invalid values
+	const bool is_infinite	= !std::isfinite(cutoff_freq_hz) || !std::isfinite(sample_freq_hz);
+	const bool is_nonpositive = (cutoff_freq_hz <= 0.0) || (sample_freq_hz <= 0.0);
+	const bool is_not_nyquist = cutoff_freq_hz >= (sample_freq_hz / 2.0);
+	if (is_infinite || is_nonpositive || is_not_nyquist) { return false; }
+
+	// Calculation Starts
+	const double cos_w = std::cos(2.0 * PI * cutoff_freq_hz / sample_freq_hz);
+	const double radicand = (cos_w * cos_w) - (4.0 * cos_w) + 3.0;
+
+	const bool radicand_out_of_range = radicand < 0.0 || !std::isfinite(radicand);
+	if (radicand_out_of_range) { return false; }
+
+	const double calculated_alpha = (cos_w - 1.0) + std::sqrt(radicand);
+	const bool alpha_out_of_range = !std::isfinite(calculated_alpha) || (calculated_alpha <= 0.0) || (calculated_alpha > 1.0);
+	if (alpha_out_of_range) { return false; }
+
+	alpha = calculated_alpha;
+	return true;
+}
+
+void process_cutoff_update() {
+	if (cutoff_update == nullptr) { return; }	// Ignore if cutoff_update hasn't been defined yet
+
+	Cutoff_Update update{};
+	if (xQueueReceive(cutoff_update, &update, 0) != pdPASS) { return; }		// Get cutoff update, else return
+
+	// Calculate New Alpha
+	double alpha;
+	const bool cutoff_frequency_is_invalid = !calculate_alpha(update.cutoff_freq_hz, ODOMETRY_SAMPLE_FREQUENCY_HZ, alpha);
+	if (cutoff_frequency_is_invalid) {
+		Serial.println("Rejected invalid lowpass cutoff update.");
+		return;
+	}
+
+	double *active_alpha;
+	if (update.target == DSPTarget::Encoder) {
+		active_alpha = &wheel_speed_filter_alpha;
+	} else if (update.target == DSPTarget::Gyrometer) {
+		active_alpha = &gyro_z_filter_alpha;
+	}
+	else {
+		Serial.println("Rejected lowpass cutoff update with invalid target.");
+		return;
+	}
+
+	*active_alpha = alpha;
+	if (!store_cutoff_frequency(update.cutoff_freq_hz, update.target)) {
+		Serial.println("Could not save filter cutoff to preferences.");
+	}
+
+	// Debug message
+	Serial.printf("Updated %s filter alpha to %.6f for %.3f Hz cutoff.\n",
+				  (update.target == DSPTarget::Encoder) ? "encoder" : "gyrometer",
+				  alpha,
+				  update.cutoff_freq_hz);
+}
+

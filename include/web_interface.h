@@ -27,6 +27,8 @@ void action_velocity(bool is_linear);
 void action_pwm();
 void action_tuning(bool save);
 void action_gyro_calibration();
+void action_filter_cutoff();
+void action_sensor_samples();
 void action_grabber();
 
 

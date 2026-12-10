@@ -5,3 +5,6 @@
 .vscode/ipch
 .editorconfig
 compile_commands.json
+
+# My own
+.vscode/
