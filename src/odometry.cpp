@@ -30,42 +30,7 @@ double gyro_z_filter_alpha = GYRO_Z_FILTER_ALPHA;
 double wheel_speed_filter_alpha = 0.2;
 double filtered_gyro_z_raw = 0.0;
 
-double get_cutoff_frequency(DSPTarget target) {
-	Preferences preferences;
-	bool preferences_opened;
-	if (target == DSPTarget::Encoder) {
-		preferences_opened = preferences.begin("encoder-lpf", false);
-	} else if (target == DSPTarget::Gyrometer) {
-		preferences_opened = preferences.begin("gyro-lpf", false);
-	} else {
-		return 0.0;
-	}
-	if (!preferences_opened) {
-		Serial.println("Could not open filter preferences.");
-		return 0.0;
-	}
 
-	const double cutoff_freq_hz = preferences.isKey("cutoff")
-		? preferences.getDouble("cutoff")
-		: 0.0;
-	preferences.end();
-	return cutoff_freq_hz;
-}
-
-bool store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target) {
-	Preferences preferences;
-	if (target == DSPTarget::Encoder) {
-		if (!preferences.begin("encoder-lpf", false)) { return false; }
-	} else if (target == DSPTarget::Gyrometer) {
-		if (!preferences.begin("gyro-lpf", false)) { return false; }
-	} else {
-		return false;
-	}
-
-	const size_t bytes_written = preferences.putDouble("cutoff", cutoff_freq_hz);
-	preferences.end();
-	return bytes_written == sizeof(cutoff_freq_hz);
-}
 
 
 
@@ -438,5 +403,37 @@ void process_cutoff_update() {
 				  (update.target == DSPTarget::Encoder) ? "encoder" : "gyrometer",
 				  alpha,
 				  update.cutoff_freq_hz);
+}
+
+double get_cutoff_frequency(DSPTarget target) {
+	Preferences preferences;
+	bool preferences_opened;
+	if		(target == DSPTarget::Encoder)	 { preferences_opened = preferences.begin("encoder-lpf", false); }
+	else if (target == DSPTarget::Gyrometer) { preferences_opened = preferences.begin("gyro-lpf", false); }
+	else									 { return 0.0; }
+	
+	if (!preferences_opened) {
+		Serial.println("Could not open filter preferences.");
+		return 0.0;
+	}
+
+	const double cutoff_freq_hz = preferences.isKey("cutoff") ? preferences.getDouble("cutoff") : 0.0;
+	preferences.end();
+	return cutoff_freq_hz;
+}
+
+bool store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target) {
+	Preferences preferences;
+	if (target == DSPTarget::Encoder) {
+		if (!preferences.begin("encoder-lpf", false)) { return false; }
+	} else if (target == DSPTarget::Gyrometer) {
+		if (!preferences.begin("gyro-lpf", false)) { return false; }
+	} else {
+		return false;
+	}
+
+	const size_t bytes_written = preferences.putDouble("cutoff", cutoff_freq_hz);
+	preferences.end();
+	return bytes_written == sizeof(cutoff_freq_hz);
 }
 
