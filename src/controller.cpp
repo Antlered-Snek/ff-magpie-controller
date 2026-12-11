@@ -194,9 +194,14 @@ void store_pid_constants(double kp, double ki, double kd, PID_ControlTarget targ
 
 	// Choosing the PID preference namespace
 	Preferences preferences;
-	if		(target == PID_ControlTarget::Linear ) { preferences.begin("linear-pid" , false); }
-	else if (target == PID_ControlTarget::Angular) { preferences.begin("angular-pid", false); }
-	else if (target == PID_ControlTarget::Yaw    ) { preferences.begin("yaw-pid", false); }
+	const char *target_string = nullptr;
+	switch (target) {
+		case 		PID_ControlTarget::Linear:	target_string = "linear-pid";		break;
+		case 		PID_ControlTarget::Angular:	target_string = "angular-pid";		break;
+		case 		PID_ControlTarget::Yaw:		target_string = "yaw-pid";			break;
+		default:	return;
+	}
+	preferences.begin(target_string, false);
 	
 	// Storing PID Constants
 	preferences.putDouble("kp", kp);

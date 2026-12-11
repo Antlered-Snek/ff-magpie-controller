@@ -3,20 +3,34 @@
 const char PAGE[] PROGMEM =
 R"HTML(
 
-<
 
 <!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Magpie Tuning</title>
 <style>
+:root {
+	--color-page-background: #101923;
+	--color-page-text: #edf4f7;
+	--color-button-background: #304451;
+	--color-button-text: white;
+	--color-accent: #55d6be;
+	--color-accent-text: #09241f;
+	--color-panel-background: #192632;
+	--color-label-text: #b8cbd3;
+	--color-input-border: #49606c;
+	--color-error-text: #ff9a91;
+	--color-toggle-background: #8b3434;
+	--color-success: #267c54;
+	--color-switch-background: #52636d;
+}
 * {
 	box-sizing: border-box;
 }
 body {
 	margin: 0;
 	padding: 14px;
-	background: #101923;
-	color: #edf4f7;
+	background: var(--color-page-background);
+	color: var(--color-page-text);
 	font: 16px system-ui;
 	max-width: 1200px;
 	margin: auto;
@@ -38,20 +52,20 @@ button {
 	padding: 10px 4px;
 	border: 0;
 	border-radius: 8px;
-	background: #304451;
-	color: white;
+	background: var(--color-button-background);
+	color: var(--color-button-text);
 }
 button.sel,
 form button {
-	background: #55d6be;
-	color: #09241f;
+	background: var(--color-accent);
+	color: var(--color-accent-text);
 	font-weight: 700;
 }
 section,
 aside {
 	margin-top: 12px;
 	padding: 14px;
-	background: #192632;
+	background: var(--color-panel-background);
 	border-radius: 12px;
 }
 section[hidden] {
@@ -60,7 +74,7 @@ section[hidden] {
 label {
 	display: block;
 	margin: 10px 0;
-	color: #b8cbd3;
+	color: var(--color-label-text);
 }
 #feedforward-field[hidden] {
 	display: none;
@@ -70,9 +84,9 @@ input {
 	width: 100%;
 	padding: 10px;
 	margin-top: 5px;
-	background: #101923;
-	color: white;
-	border: 1px solid #49606c;
+	background: var(--color-page-background);
+	color: var(--color-button-text);
+	border: 1px solid var(--color-input-border);
 	border-radius: 7px;
 }
 form button {
@@ -115,15 +129,15 @@ aside b {
 .run {
 	padding: 8px;
 	margin-top: 10px;
-	background: linear-gradient(90deg, #55d6be, #55d6be) no-repeat;
+	background: linear-gradient(90deg, var(--color-accent), var(--color-accent)) no-repeat;
 	background-size: 0 100%;
-	color: #09241f;
+	color: var(--color-accent-text);
 	border-radius: 7px;
 	transition: background-size linear;
 }
 #msg {
 	min-height: 1em;
-	color: #ff9a91;
+	color: var(--color-error-text);
 }
 #toggle {
 	width: 100%;
@@ -131,10 +145,10 @@ aside b {
 	margin-bottom: 20px;
 	padding: 12px;
 	font-weight: 700;
-	background: #8b3434;
+	background: var(--color-toggle-background);
 }
 #toggle.on {
-	background: #267c54;
+	background: var(--color-success);
 }
 .layout {
 	display: flex;
@@ -165,7 +179,7 @@ aside b {
 	width: 100%;
 	height: 260px;
 	margin-top: 12px;
-	background: #101923;
+	background: var(--color-page-background);
 	border-radius: 8px;
 }
 #fft-status {
@@ -204,7 +218,7 @@ aside b {
 	padding: 0;
 	border: 0;
 	border-radius: 99px;
-	background: #52636d;
+	background: var(--color-switch-background);
 	position: relative;
 	cursor: pointer;
 }
@@ -216,11 +230,11 @@ aside b {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
-	background: white;
+	background: var(--color-button-text);
 	transition: transform .15s;
 }
 .direction input[type=checkbox]:checked {
-	background: #267c54;
+	background: var(--color-success);
 }
 .direction input[type=checkbox]:checked:after {
 	transform: translateX(22px);
@@ -683,8 +697,4 @@ fftButton.onclick=async()=>{
 window.addEventListener('resize',()=>drawSpectrum(lastSpectrum));
 drawSpectrum([]);
 </script>
-
-
-
-
 )HTML";

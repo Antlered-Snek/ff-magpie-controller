@@ -64,7 +64,7 @@ void record_sensor_sample(DSPTarget target, double sample);
 bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha);
 void process_cutoff_update();
 double get_cutoff_frequency(DSPTarget target);
-bool store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target);
+void store_cutoff_frequency(double cutoff_freq_hz, DSPTarget target);
 
 
 
