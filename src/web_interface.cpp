@@ -1,4 +1,5 @@
 #include "web_interface.h"
+#include "grabber.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -260,6 +261,54 @@ void action_filter_cutoff() {
 				"{\"message\":\"Cutoff update queued for odometry.\"}");
 }
 
+void action_servo_positions() {
+
+	// Getting Value
+	uint32_t storage, deployment;
+	if (!readUnsigned("storage_us", SERVO_LIMIT.MAX_us, storage) ||
+		!readUnsigned("deployment_us", SERVO_LIMIT.MAX_us, deployment) ||
+		storage < SERVO_LIMIT.MIN_us ||
+		deployment < SERVO_LIMIT.MIN_us) {
+		sendError("Servo positions must be between 500 and 2500 microseconds.");
+		return;
+	}
+
+	// Error check if queue exists
+	if (servo_update == nullptr) {
+		server.send(503, "application/json",
+					"{\"error\":\"Servo position update queue is unavailable.\"}");
+		return;
+	}
+
+	Servo_Positions positions{
+		static_cast<uint16_t>(storage),
+		static_cast<uint16_t>(deployment)
+	};
+	store_servo_positions(positions);
+	if (xQueueOverwrite(servo_update, &positions) != pdPASS) {
+		server.send(500, "application/json",
+					"{\"error\":\"Servo positions were saved, but the live update could not be queued.\"}");
+		return;
+	}
+	server.send(200, "application/json",
+				"{\"message\":\"Servo positions updated and saved to Preferences.\"}");
+}
+
+void action_servo_position_status() {
+	Servo_Positions positions{};
+	if (!read_servo_positions(positions)) {
+		server.send(503, "application/json",
+					"{\"error\":\"Servo position Preferences are unavailable.\"}");
+		return;
+	}
+	char json[96];
+	snprintf(json, sizeof(json),
+			 "{\"storage_us\":%u,\"deployment_us\":%u}",
+			 static_cast<unsigned>(positions.storage_us),
+			 static_cast<unsigned>(positions.deployment_us));
+	server.send(200, "application/json", json);
+}
+
 void action_sensor_samples() {
 	const String targetArg = server.arg("target");
 	DSPTarget target;
@@ -379,6 +428,8 @@ void beginWebInterface() {
 	server.on("/api/tuning/status",		HTTP_GET,  [] { action_pid_status(); });
 	server.on("/api/tuning/gyro",		HTTP_POST, [] { action_gyro_calibration(); });
 	server.on("/api/tuning/cutoff",		HTTP_POST, [] { action_filter_cutoff(); });
+	server.on("/api/tuning/servo",		HTTP_POST, [] { action_servo_positions(); });
+	server.on("/api/tuning/servo/status",	HTTP_GET, [] { action_servo_position_status(); });
 	server.on("/api/tuning/samples",	HTTP_GET,  [] { action_sensor_samples(); });
 	server.on("/api/grabber",			HTTP_POST, [] { action_grabber(); });
 	server.onNotFound([] { server.send(404, "text/plain", "Not found"); });

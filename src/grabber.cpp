@@ -1,21 +1,36 @@
 #include <Arduino.h>
+#include <Preferences.h>
 #include "grabber.h"
 #include "pins.h"
 
 
+// Macros
+#define MOVE_GRABBER	servo.writeMicroseconds(deployment_active ? servo_positions.deployment_us : servo_positions.storage_us)
+#define ACTIVATE_MAG	digitalWrite(ELECTROMAG_PIN, deployment_active);
+
+
+// Variables
 Servo servo;
+Servo_Positions servo_positions{ SERVO_LIMIT.DEF_us, SERVO_LIMIT.DEF_us };
 
 
 // Task
 TaskHandle_t grabber_xHandle = NULL;
 
+
 void grabber_setup() {
 	Serial.println("Grabber Task Setup:");
 	Serial.println("     Desc: grabbing fasteners using an electromagnet and servo\n");
 
+	// Getting Servo Preferences
+	if (!read_servo_positions(servo_positions)) {
+		Serial.println("Could not open servo preferences. Retaining Middle Position as Default.");
+	}
+	Serial.println("> Servo preferences read...");
+
 	// Servo Setup
 	servo.attach(SERVO_PIN);
-	servo.writeMicroseconds(servo_position[0]);
+	servo.writeMicroseconds(servo_positions.storage_us);
 	Serial.println("> Servo initialized...");
 
 	// Electromagnet Setup
@@ -37,13 +52,56 @@ void grabber_setup() {
 }
 
 void grabber_task(void *paramater) {
+	bool deployment_active = false;
 	while(true) {
-		Grabber received;
-		xQueueReceive(grab, &received, portMAX_DELAY);		// Waiting indefinitely
+		// Getting New Preferences
+		Servo_Positions update{};
+		if (servo_update != nullptr && xQueueReceive(servo_update, &update, 0) == pdPASS) {
+			servo_positions = update;
+			MOVE_GRABBER;
+		}
 
-		servo.writeMicroseconds(servo_position[received.state]);
-		digitalWrite(ELECTROMAG_PIN, received.state);
+		// Getting commands to move grabber
+		Grabber received{};
+		if (xQueueReceive(grab, &received, pdMS_TO_TICKS(50)) == pdPASS) {
+			deployment_active = received.state;
+			MOVE_GRABBER;
+			ACTIVATE_MAG;
+		}
 	}
 }
 
 
+// Function Definitions
+bool servo_beyond_limits(const Servo_Positions &positions) {
+	const bool    storage_out_of_range = (   positions.storage_us < SERVO_LIMIT.MIN_us) || (   positions.storage_us > SERVO_LIMIT.MAX_us);
+	const bool deployment_out_of_range = (positions.deployment_us < SERVO_LIMIT.MIN_us) || (positions.deployment_us > SERVO_LIMIT.MAX_us);
+	return (storage_out_of_range || deployment_out_of_range);
+}
+
+bool read_servo_positions(Servo_Positions &positions) {
+	
+	// Getting Preferences
+	Preferences preferences;
+	if (!preferences.begin("grabber", true)) { return false; }
+	positions.storage_us	= preferences.getUShort("storage", SERVO_LIMIT.DEF_us);
+	positions.deployment_us	= preferences.getUShort("deployment", SERVO_LIMIT.DEF_us);
+	preferences.end();
+
+	// Limits
+	if (servo_beyond_limits(positions)) {
+		Serial.println("Stored servo position is invalid. Retaining Middle Position as Default.");
+		positions = {SERVO_LIMIT.DEF_us, SERVO_LIMIT.DEF_us};
+	}
+	return true;
+}
+
+void store_servo_positions(const Servo_Positions &positions) {
+	if (servo_beyond_limits(positions)) { return; }
+
+	Preferences preferences;
+	if (!preferences.begin("grabber", false)) { return; }
+	preferences.putUShort("storage",	positions.storage_us);
+	preferences.putUShort("deployment", positions.deployment_us);
+	preferences.end();
+}

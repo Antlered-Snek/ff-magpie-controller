@@ -28,6 +28,8 @@ void action_pwm();
 void action_tuning(bool save);
 void action_gyro_calibration();
 void action_filter_cutoff();
+void action_servo_positions();
+void action_servo_position_status();
 void action_sensor_samples();
 void action_grabber();
 

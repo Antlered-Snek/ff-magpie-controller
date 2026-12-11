@@ -8,3 +8,4 @@ compile_commands.json
 
 # My own
 .vscode/
+fft_data/

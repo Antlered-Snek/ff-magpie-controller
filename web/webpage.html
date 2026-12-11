@@ -36,7 +36,7 @@ h1 {
 }
 nav {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
+	grid-template-columns: repeat(3, 1fr);
 	gap: 5px;
 }
 button,
@@ -85,6 +85,16 @@ input {
 	border: 1px solid var(--color-input-border);
 	border-radius: 7px;
 }
+#dsp-target {
+	display: block;
+	width: 100%;
+	padding: 10px;
+	margin-top: 5px;
+	background: var(--color-page-background);
+	color: var(--color-button-text);
+	border: 1px solid var(--color-input-border);
+	border-radius: 7px;
+}
 form button {
 	width: 100%;
 	padding: 12px;
@@ -111,16 +121,96 @@ form button {
 	min-height: 1.5em;
 	margin-bottom: 0;
 }
-aside {
-	position: sticky;
-	top: 0;
+#telemetry {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 6px;
-	z-index: 1;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	margin: 0 0 16px;
 }
-aside b {
+.telemetry-heading {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+.telemetry-heading h2 {
+	margin: 0;
+	font-size: 1.1rem;
+}
+.telemetry-connection {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--color-label-text);
+	font-size: .85rem;
+}
+.telemetry-connection::before {
+	content: "";
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--color-switch-background);
+}
+.telemetry-connection.connected::before {
+	background: var(--color-accent);
+	box-shadow: 0 0 8px var(--color-accent);
+}
+.telemetry-connection.offline::before {
+	background: var(--color-error-text);
+}
+.telemetry-group {
+	min-width: 0;
+	padding: 12px;
+	background: var(--color-page-background);
+	border-radius: 9px;
+}
+.telemetry-group h3 {
+	margin: 0 0 10px;
+	color: var(--color-label-text);
+	font-size: .75rem;
+	letter-spacing: .07em;
+	text-transform: uppercase;
+}
+.telemetry-values {
+	display: grid;
+	gap: 10px;
+}
+.telemetry-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	color: var(--color-label-text);
+	font-size: .85rem;
+}
+.telemetry-value {
+	color: var(--color-page-text);
+	font-size: 1rem;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.telemetry-unit {
+	color: var(--color-label-text);
+	font-size: .75rem;
+}
+.telemetry-state {
+	padding: 3px 9px;
+	border-radius: 99px;
+	background: var(--color-toggle-background);
+	color: var(--color-button-text);
+	font-size: .8rem;
+}
+.telemetry-state.on {
+	background: var(--color-success);
+}
+@media (max-width: 760px) {
+	#telemetry {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.telemetry-group:last-child {
+		grid-column: 1 / -1;
+	}
 }
 .run {
 	padding: 8px;
@@ -151,24 +241,46 @@ aside b {
 	align-items: flex-start;
 	gap: 12px;
 }
-#control-panel,
-#dsp-panel {
+#control-stack,
+#right-panel {
 	flex: 1 1 0;
 	min-width: 0;
 }
+#control-stack,
+#right-panel {
+	display: grid;
+	gap: 12px;
+}
+#movement-panel,
+#tuning-panel,
+#servo-panel,
 #dsp-panel {
 	margin-top: 0;
 }
+#movement-panel h2,
+#tuning-panel h2,
+#servo-panel h2,
 #dsp-panel h2 {
 	margin-top: 0;
 }
+#movement-panel > section {
+	margin: 12px 0 0;
+	padding: 0;
+	background: none;
+}
+#servo-panel form,
 #dsp-panel form {
 	display: grid;
 	gap: 8px;
 }
+#servo-panel button,
 #dsp-panel button {
 	width: 100%;
 	padding: 12px;
+}
+.fft-controls {
+	display: grid;
+	gap: 8px;
 }
 #fft-canvas {
 	display: block;
@@ -191,8 +303,8 @@ aside b {
 	.layout {
 		flex-direction: column;
 	}
-	#control-panel,
-	#dsp-panel {
+	#control-stack,
+	#right-panel {
 		width: 100%;
 	}
 	.feedforward-grid {
@@ -239,24 +351,42 @@ aside b {
 
 <h1>Magpie Tuning</h1>
 <button id="toggle" aria-pressed="false">Grabber: OFF</button>
+<aside id="telemetry" aria-label="Live telemetry">
+	<div class="telemetry-heading">
+		<h2>Live telemetry</h2>
+		<span id="telemetry-connection" class="telemetry-connection">Connecting</span>
+	</div>
+	<div class="telemetry-group">
+		<h3>Motion</h3>
+		<div class="telemetry-values">
+			<div class="telemetry-item">Linear velocity <span class="telemetry-value"><b id="telemetry-lv">0.00</b> <span class="telemetry-unit">m/s</span></span></div>
+			<div class="telemetry-item">Angular velocity <span class="telemetry-value"><b id="telemetry-av">0.00</b> <span class="telemetry-unit">deg/s</span></span></div>
+		</div>
+	</div>
+	<div class="telemetry-group">
+		<h3>Power</h3>
+		<div class="telemetry-values">
+			<div class="telemetry-item">Battery pack <b id="battery" class="telemetry-value">0.00 V</b></div>
+			<div class="telemetry-item">Cell 1 <b id="cell1" class="telemetry-value">0.00 V</b></div>
+			<div class="telemetry-item">Cell 2 <b id="cell2" class="telemetry-value">0.00 V</b></div>
+		</div>
+	</div>
+	<div class="telemetry-group">
+		<h3>Grabber</h3>
+		<div class="telemetry-values">
+			<div class="telemetry-item">State <b id="telemetry-grabber" class="telemetry-state">OFF</b></div>
+		</div>
+	</div>
+</aside>
 <div class="layout">
-<main id="control-panel">
+<div id="control-stack">
+<section id="movement-panel">
+<h2>Velocity Control</h2>
 <nav>
 	<button class="sel" data-v="lin">Linear</button>
 	<button data-v="ang">Angular</button>
 	<button data-v="pwm">PWM</button>
-	<button data-v="pid">Tuning</button>
 </nav>
-
-<aside>
-	<strong>Telemetry</strong>
-	<span>Linear velocity (m/s) <b id="telemetry-lv">0.00</b></span>
-	<span>Angular velocity (deg/s) <b id="telemetry-av">0.00</b></span>
-	<span>Grabber state <b id="telemetry-grabber">OFF</b></span>
-	<span>Battery voltage <b id="battery">0.00 V</b></span>
-	<span>Cell 1 <b id="cell1">0.00 V</b></span>
-	<span>Cell 2 <b id="cell2">0.00 V</b></span>
-</aside>
 
 <section id="lin">
 	<form action="/api/velocity/linear">
@@ -294,8 +424,11 @@ aside b {
 	<div class="run" hidden></div>
 	</form>
 </section>
+</section>
 
-<section id="pid" hidden>
+<section id="tuning-panel">
+<h2>PID Tuning</h2>
+<div id="pid">
 	<div class="pid-mode">
 	<button type="button" class="sel" data-mode="linear">Linear PID</button>
 	<button type="button" data-mode="angular">Angular PID</button>
@@ -319,14 +452,30 @@ aside b {
 	<p>Yaw correction tracks integrated gyrometer yaw in radians during each linear command and drives it toward zero.</p>
 	<button id="gyro-calibrate" type="button" class="sel">Start gyrometer calibration</button>
 	<p id="gyro-calibration-status" role="status"></p>
-</section>
+</div>
 
 <p id="msg" role="status"></p>
 <small>Update values to apply them now; save after tuning results are satisfactory.</small>
-</main>
+</section>
+</div>
+
+<div id="right-panel">
+<section id="servo-panel">
+	<h2>Servo Positions</h2>
+	<form id="servo-form" action="/api/tuning/servo">
+		<label>Storage position (microseconds)
+			<input name="storage_us" type="number" min="500" max="2500" step="1" required>
+		</label>
+		<label>Deployment position (microseconds)
+			<input name="deployment_us" type="number" min="500" max="2500" step="1" required>
+		</label>
+		<button type="submit">Update and save servo positions</button>
+	</form>
+	<p id="servo-status" role="status">Loading saved servo positions...</p>
+</section>
 
 <section id="dsp-panel">
-	<h2>Sensor frequency tuning</h2>
+	<h2>Lowpass Filter FFT Analysis</h2>
 	<form id="cutoff-form" action="/api/tuning/cutoff">
 		<label>Sensor
 			<select name="target" id="dsp-target">
@@ -341,10 +490,12 @@ aside b {
 	</form>
 	<div class="fft-controls">
 		<button id="fft-analyze" type="button">Capture samples and analyze FFT</button>
+		<button id="fft-download" type="button" disabled>Download FFT data as CSV</button>
 	</div>
 	<p id="fft-status" role="status">Ready to capture the latest 512 samples.</p>
 	<canvas id="fft-canvas" aria-label="Sensor frequency spectrum"></canvas>
 </section>
+</div>
 </div>
 
 <script>
@@ -354,7 +505,7 @@ const msg=document.querySelector('#msg');
 buttons.forEach(b=>{
 	b.onclick=()=>{
 	buttons.forEach(x=>x.classList.toggle('sel',x===b));
-	document.querySelectorAll('#control-panel > section').forEach(x=>x.hidden=x.id!==b.dataset.v)
+	document.querySelectorAll('#movement-panel > section').forEach(x=>x.hidden=x.id!==b.dataset.v)
 	}
 });
 
@@ -516,6 +667,21 @@ document.querySelectorAll('form').forEach(f=>{
 	}
 });
 
+const servoForm=document.querySelector('#servo-form');
+const servoStatus=document.querySelector('#servo-status');
+async function loadServoPositions(){
+	try{
+	const response=await fetch('/api/tuning/servo/status');
+	const positions=await response.json();
+	if(!response.ok)throw Error(positions.error||'Could not load servo positions');
+	servoForm.elements.storage_us.value=positions.storage_us;
+	servoForm.elements.deployment_us.value=positions.deployment_us
+	}catch(error){
+	servoStatus.textContent=error.message||'Could not load saved servo positions'
+	}
+}
+loadServoPositions();
+
 const savePid=document.querySelector('#save-pid');
 savePid.onclick=async()=>{
 	if(!pidForm.reportValidity())return;
@@ -564,10 +730,17 @@ async function status(){
 	document.querySelector('#telemetry-lv').textContent=s.linear_velocity.toFixed(2);
 	document.querySelector('#telemetry-av').textContent=s.angular_velocity.toFixed(2);
 	document.querySelector('#telemetry-grabber').textContent=s.grabber_state?'ON':'OFF';
+	document.querySelector('#telemetry-grabber').classList.toggle('on',s.grabber_state);
 	document.querySelector('#battery').textContent=s.battery_voltage.toFixed(2)+' V';
 	document.querySelector('#cell1').textContent=s.cell1.toFixed(2)+' V';
-	document.querySelector('#cell2').textContent=s.cell2.toFixed(2)+' V'
+	document.querySelector('#cell2').textContent=s.cell2.toFixed(2)+' V';
+	document.querySelector('#telemetry-connection').textContent='Live';
+	document.querySelector('#telemetry-connection').classList.remove('offline');
+	document.querySelector('#telemetry-connection').classList.add('connected')
 	}catch(e){
+	document.querySelector('#telemetry-connection').textContent='Offline';
+	document.querySelector('#telemetry-connection').classList.remove('connected');
+	document.querySelector('#telemetry-connection').classList.add('offline');
 	msg.textContent='ESP32 connection lost'
 	}
 }
@@ -575,10 +748,12 @@ status();
 setInterval(status,200);
 
 const fftButton=document.querySelector('#fft-analyze');
+const fftDownload=document.querySelector('#fft-download');
 const fftStatus=document.querySelector('#fft-status');
 const fftCanvas=document.querySelector('#fft-canvas');
 const fftContext=fftCanvas.getContext('2d');
 let lastSpectrum=[];
+let lastSpectrumTarget='';
 
 function computeSpectrum(samples,sampleRate){
 	if(samples.length<2||!Number.isFinite(sampleRate)||sampleRate<=0)throw Error('Not enough valid sensor samples');
@@ -682,6 +857,8 @@ fftButton.onclick=async()=>{
 	if(!response.ok)throw Error(result.error||'Could not retrieve sensor samples');
 	const spectrum=computeSpectrum(result.samples,result.sample_frequency_hz);
 	drawSpectrum(spectrum);
+	lastSpectrumTarget=target;
+	fftDownload.disabled=false;
 	fftStatus.textContent=`Analyzed ${result.sample_count} ${result.target} samples at ${result.sample_frequency_hz} Hz.`
 	}catch(error){
 	fftStatus.textContent=error.message||'FFT analysis failed'
@@ -689,6 +866,22 @@ fftButton.onclick=async()=>{
 	fftButton.disabled=false;
 	fftButton.textContent='Capture samples and analyze FFT'
 	}
+};
+fftDownload.onclick=()=>{
+	const peak=Math.max(...lastSpectrum.map(point=>point.magnitude),1e-12);
+	const rows=['Frequency (Hz),Magnitude,Relative magnitude (dB)',...lastSpectrum.map(point=>{
+		const decibels=Math.max(-80,20*Math.log10(Math.max(point.magnitude/peak,1e-12)));
+		return `${point.frequency},${point.magnitude},${decibels}`
+	})];
+	const blob=new Blob([rows.join('\r\n')],{type:'text/csv;charset=utf-8'});
+	const url=URL.createObjectURL(blob);
+	const link=document.createElement('a');
+	link.href=url;
+	link.download=`${lastSpectrumTarget}-fft-spectrum.csv`;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(()=>URL.revokeObjectURL(url),1000)
 };
 window.addEventListener('resize',()=>drawSpectrum(lastSpectrum));
 drawSpectrum([]);

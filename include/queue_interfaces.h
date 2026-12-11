@@ -23,6 +23,7 @@ extern QueueHandle_t grab;
 extern QueueHandle_t telemetry_data;
 extern QueueHandle_t pid_update;
 extern QueueHandle_t cutoff_update;
+extern QueueHandle_t servo_update;
 
 
 
@@ -97,6 +98,10 @@ typedef struct {
 	DSPTarget target = DSPTarget::None;
 } Cutoff_Update;
 
+typedef struct {
+	uint16_t storage_us, deployment_us;
+} Servo_Positions;
+
 // Queue Setup
 inline void initialize_queue_interfaces() {
 	// I2C Semahore
@@ -117,6 +122,7 @@ inline void initialize_queue_interfaces() {
 	telemetry_data	= xQueueCreate(1, sizeof(Telemetry_Data));
 	pid_update		= xQueueCreate(1, sizeof(PID_Update));
 	cutoff_update	= xQueueCreate(1, sizeof(Cutoff_Update));
+	servo_update	= xQueueCreate(1, sizeof(Servo_Positions));
 
 	Serial.println("Queue Interfaces initialized...");
 }

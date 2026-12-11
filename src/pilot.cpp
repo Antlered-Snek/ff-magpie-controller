@@ -91,7 +91,7 @@ void pilot_setup() {
 
 // Function Definitions
 void apply_serial_command(char *line) {
-	// Serial1 command format is "linear,angular,grabber" where grabber is
+	// Serial1 command format is "<linear>,<angular>,<grabber>" where grabber is
 	// 0/1 or false/true. Reject malformed or non-finite motion values.
 	char *firstEnd;
 	double linear = strtod(line, &firstEnd);
@@ -155,12 +155,9 @@ void read_serial_command() {
 			serialLength = 0;
 			serialOverflow = false;
 		} else if (!serialOverflow) {
-			if (serialLength + 1 < sizeof(serialBuffer)) {
-				serialBuffer[serialLength++] = ch;
-			} else {
-				serialLength = 0;
-				serialOverflow = true;
-			}
+			const bool is_within_buffer_size = (serialLength + 1) < sizeof(serialBuffer);
+			if	(is_within_buffer_size)	{ serialBuffer[serialLength++] = ch; }
+			else						{ serialLength = 0; serialOverflow = true; }
 		}
 	}
 }
@@ -198,8 +195,7 @@ void expire_timed_command() {
 
 void send_serial_telemetry() {
 	const Telemetry_Data &telemetry = pilot_state.telemetry;
-	// Field order: linear velocity, angular velocity, grabber state, both cell
-	// voltages, then rangefinder distance.
+	// Output: <linear>,<angular>,<grabber>,<cell1_mv>,<cell2_mv>,<distance>\n
 	Serial1.printf("%.3f,%.3f,%u,%u,%u,%u\n",
 				   telemetry.move.linear,
 				   telemetry.move.angular,
