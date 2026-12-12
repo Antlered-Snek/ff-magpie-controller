@@ -19,11 +19,13 @@
 double gyro_z_offset = 0.0;
 TaskHandle_t odometry_xHandle = NULL;
 
-	// FFT (Index is shown in get_sensor_index)
+	// FFT capture
 SemaphoreHandle_t sensor_samples_mutex = nullptr;
-double sensor_samples[2][SENSOR_SAMPLE_CAPACITY]{};
-uint16_t sensor_sample_write_index[2]{};
-uint16_t sensor_sample_count[2]{};
+static double sensor_samples[SENSOR_SAMPLE_CAPACITY]{};
+static uint16_t sensor_sample_count = 0;
+static DSPTarget sensor_capture_target = DSPTarget::None;
+static bool sensor_capture_active = false;
+static bool sensor_capture_complete = false;
 
 	// Cutoff Frequency Update
 double gyro_z_filter_alpha = GYRO_Z_FILTER_ALPHA;
@@ -69,7 +71,7 @@ void odometry_task(void *parameter) {
 		if (counter >= prescaler) {
 			// DEBUG_ENCODERS;
 			// DEBUG_VELOCITY;
-			DEBUG_LINEAR_VELOCITY;
+			// DEBUG_LINEAR_VELOCITY;
 		}
 		else { counter++; }
 		
@@ -200,8 +202,8 @@ double read_wheel_encoders(float delta_time) {
 	}
 
 	// Return
-    // double linear_velocity  = (filtered_right_velocity + filtered_left_velocity) / 2.0;
-    double linear_velocity  = filtered_right_velocity;		// Testing purposes
+    double linear_velocity  = (filtered_right_velocity + filtered_left_velocity) / 2.0;
+    // double linear_velocity  = filtered_right_velocity;		// Testing purposes
 	return linear_velocity;
 }
 
@@ -295,51 +297,79 @@ double get_gyro_calibration() {
 
 
 	// FFT
-bool get_sensor_index(DSPTarget target, uint8_t &index) {
-	if (target == DSPTarget::Encoder) {
-		index = 0;
-		return true;
+SensorCaptureStartResult start_sensor_capture(DSPTarget target) {
+	if ((target != DSPTarget::Encoder && target != DSPTarget::Gyrometer) ||
+		sensor_samples_mutex == nullptr ||
+		xSemaphoreTake(sensor_samples_mutex, pdMS_TO_TICKS(50)) != pdPASS) {
+		return SensorCaptureStartResult::Unavailable;
 	}
-	if (target == DSPTarget::Gyrometer) {
-		index = 1;
-		return true;
+
+	if (sensor_capture_active) {
+		xSemaphoreGive(sensor_samples_mutex);
+		return SensorCaptureStartResult::Busy;
 	}
-	return false;
+
+	sensor_sample_count = 0;
+	sensor_capture_target = target;
+	sensor_capture_active = true;
+	sensor_capture_complete = false;
+	xSemaphoreGive(sensor_samples_mutex);
+	return SensorCaptureStartResult::Started;
 }
 
-bool get_sensor_samples(DSPTarget target, FFT_Samples &samples) {
-	uint8_t index;
-	if (sensor_samples_mutex == nullptr || !get_sensor_index(target, index) ||
+SensorCaptureStatus get_sensor_capture(DSPTarget target, FFT_Samples &samples) {
+	if (sensor_samples_mutex == nullptr ||
 		xSemaphoreTake(sensor_samples_mutex, pdMS_TO_TICKS(50)) != pdPASS) {
-		return false;
+		return SensorCaptureStatus::Unavailable;
+	}
+
+	if (target != sensor_capture_target) {
+		xSemaphoreGive(sensor_samples_mutex);
+		return SensorCaptureStatus::Idle;
 	}
 
 	samples.target = target;
 	samples.sample_frequency_hz = ODOMETRY_SAMPLE_FREQUENCY_HZ;
-	samples.sample_count = sensor_sample_count[index];
-	const uint16_t first_sample =
-		(sensor_sample_write_index[index] + SENSOR_SAMPLE_CAPACITY - samples.sample_count) %
-		SENSOR_SAMPLE_CAPACITY;
-	for (uint16_t i = 0; i < samples.sample_count; ++i) {
-		samples.samples[i] =
-			sensor_samples[index][(first_sample + i) % SENSOR_SAMPLE_CAPACITY];
+	samples.sample_count = sensor_sample_count;
+	SensorCaptureStatus status = SensorCaptureStatus::Idle;
+	if (sensor_capture_complete) {
+		for (uint16_t i = 0; i < samples.sample_count; ++i) {
+			samples.samples[i] = sensor_samples[i];
+		}
+		status = SensorCaptureStatus::Complete;
+	} else if (sensor_capture_active) {
+		status = SensorCaptureStatus::Capturing;
 	}
 	xSemaphoreGive(sensor_samples_mutex);
+	return status;
+}
 
-	return true;
+void clear_sensor_capture(DSPTarget target) {
+	if (sensor_samples_mutex == nullptr ||
+		xSemaphoreTake(sensor_samples_mutex, portMAX_DELAY) != pdPASS) {
+		return;
+	}
+	if (!sensor_capture_active && target == sensor_capture_target) {
+		for (uint16_t i = 0; i < SENSOR_SAMPLE_CAPACITY; ++i) {
+			sensor_samples[i] = 0.0;
+		}
+		sensor_sample_count = 0;
+		sensor_capture_target = DSPTarget::None;
+		sensor_capture_complete = false;
+	}
+	xSemaphoreGive(sensor_samples_mutex);
 }
 
 void record_sensor_sample(DSPTarget target, double sample) {
-	// Process that gathers samples from sensors
-
-	uint8_t index;
-	if (sensor_samples_mutex == nullptr || !get_sensor_index(target, index)) { return; }
-
-	// Safely record sensor data
+	if (sensor_samples_mutex == nullptr) { return; }
 	xSemaphoreTake(sensor_samples_mutex, portMAX_DELAY);
-	sensor_samples[index][sensor_sample_write_index[index]] = sample;
-	sensor_sample_write_index[index] = (sensor_sample_write_index[index] + 1) % SENSOR_SAMPLE_CAPACITY;
-	if (sensor_sample_count[index] < SENSOR_SAMPLE_CAPACITY) { ++sensor_sample_count[index]; }
+	if (sensor_capture_active && target == sensor_capture_target) {
+		sensor_samples[sensor_sample_count++] = sample;
+		if (sensor_sample_count == SENSOR_SAMPLE_CAPACITY) {
+			sensor_capture_active = false;
+			sensor_capture_complete = true;
+		}
+	}
 	xSemaphoreGive(sensor_samples_mutex);
 }
 

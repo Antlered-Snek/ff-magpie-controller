@@ -67,6 +67,10 @@ void grabber_task(void *paramater) {
 			deployment_active = received.state;
 			MOVE_GRABBER;
 			ACTIVATE_MAG;
+			Serial.printf("Toggling grabber!\n");
+			Serial.printf("   - Deployment State: %s\n", deployment_active ? "True" : "False");
+			Serial.printf("   - Servo Ouput ms  : %d\n", deployment_active ? servo_positions.deployment_us : servo_positions.storage_us);
+			Serial.printf("\n\n");
 		}
 	}
 }

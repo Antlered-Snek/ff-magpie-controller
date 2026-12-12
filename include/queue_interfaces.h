@@ -102,6 +102,19 @@ typedef struct {
 	uint16_t storage_us, deployment_us;
 } Servo_Positions;
 
+enum class SensorCaptureStatus : uint8_t {
+	Idle,
+	Capturing,
+	Complete,
+	Unavailable
+};
+
+enum class SensorCaptureStartResult : uint8_t {
+	Started,
+	Busy,
+	Unavailable
+};
+
 // Queue Setup
 inline void initialize_queue_interfaces() {
 	// I2C Semahore

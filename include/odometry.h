@@ -5,6 +5,9 @@
 #include "queue_interfaces.h"
 
 
+
+
+
 // Macros
 #define WHEEL_SPEED_FILTER_ALPHA	0.8
 #define MPU6050_ADDR        		0x68
@@ -22,15 +25,14 @@ constexpr double GYRO_SCALE_250 = 131.0;
 // Variables
 	// Main
 extern double gyro_z_offset;
-	// FFT (Index is shown in get_sensor_index)
+	// FFT capture
 extern SemaphoreHandle_t sensor_samples_mutex;
-extern double sensor_samples[2][SENSOR_SAMPLE_CAPACITY];
-extern uint16_t sensor_sample_write_index[2];
-extern uint16_t sensor_sample_count[2];
 	// Cutoff Frequency Update
 extern double gyro_z_filter_alpha;
 extern double wheel_speed_filter_alpha;
 extern double filtered_gyro_z_raw;
+
+
 
 
 // Task
@@ -55,10 +57,10 @@ inline double filter_gyro_z_raw(double gyro_z);
 void calibrate_gyro_z();
 double get_gyro_calibration();
 bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha);
-bool get_sensor_samples(DSPTarget target, FFT_Samples &samples);
+SensorCaptureStartResult start_sensor_capture(DSPTarget target);
+SensorCaptureStatus get_sensor_capture(DSPTarget target, FFT_Samples &samples);
+void clear_sensor_capture(DSPTarget target);
 	// FFT
-bool get_sensor_index(DSPTarget target, uint8_t &index);
-bool get_sensor_samples(DSPTarget target, FFT_Samples &samples);
 void record_sensor_sample(DSPTarget target, double sample);
 	// Cutoff Frequency Update
 bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha);

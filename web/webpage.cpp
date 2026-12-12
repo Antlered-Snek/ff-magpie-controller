@@ -286,6 +286,10 @@ form button {
 	display: grid;
 	gap: 8px;
 }
+#fft-progress {
+	display: block;
+	width: 100%;
+}
 #fft-canvas {
 	display: block;
 	width: 100%;
@@ -496,7 +500,8 @@ form button {
 		<button id="fft-analyze" type="button">Capture samples and analyze FFT</button>
 		<button id="fft-download" type="button" disabled>Download FFT data as CSV</button>
 	</div>
-	<p id="fft-status" role="status">Ready to capture the latest 512 samples.</p>
+	<progress id="fft-progress" max="512" value="0" aria-label="Sample capture progress"></progress>
+	<p id="fft-status" role="status">Ready to capture 512 samples.</p>
 	<canvas id="fft-canvas" aria-label="Sensor frequency spectrum"></canvas>
 </section>
 </div>
@@ -754,6 +759,7 @@ setInterval(status,200);
 const fftButton=document.querySelector('#fft-analyze');
 const fftDownload=document.querySelector('#fft-download');
 const fftStatus=document.querySelector('#fft-status');
+const fftProgress=document.querySelector('#fft-progress');
 const fftCanvas=document.querySelector('#fft-canvas');
 const fftContext=fftCanvas.getContext('2d');
 let lastSpectrum=[];
@@ -853,17 +859,33 @@ function drawSpectrum(spectrum){
 fftButton.onclick=async()=>{
 	fftButton.disabled=true;
 	fftButton.textContent='Capturing and analyzing...';
-	fftStatus.textContent='Fetching the latest sensor sample window...';
+	fftProgress.value=0;
 	try{
 	const target=document.querySelector('#dsp-target').value;
-	const response=await fetch(`/api/tuning/samples?target=${encodeURIComponent(target)}`);
-	const result=await response.json();
-	if(!response.ok)throw Error(result.error||'Could not retrieve sensor samples');
+	const query=`?target=${encodeURIComponent(target)}`;
+	const startResponse=await fetch(`/api/tuning/samples/start${query}`,{method:'POST'});
+	const startResult=await startResponse.json();
+	if(!startResponse.ok)throw Error(startResult.error||'Could not start sample capture');
+	let result;
+	while(true){
+		await new Promise(resolve=>setTimeout(resolve,200));
+		const response=await fetch(`/api/tuning/samples${query}`);
+		result=await response.json();
+		if(!response.ok)throw Error(result.error||'Could not retrieve sensor samples');
+		if(result.state==='complete')break;
+		if(result.state!=='capturing')throw Error('Sample capture stopped unexpectedly');
+		fftProgress.value=result.sample_count;
+		const percent=Math.floor(100*result.sample_count/result.sample_capacity);
+		const secondsLeft=((result.sample_capacity-result.sample_count)/result.sample_frequency_hz).toFixed(1);
+		fftStatus.textContent=`Sampling ${target}: ${percent}% (${secondsLeft}s remaining)`;
+	}
+	fftProgress.value=result.sample_count;
+	if(result.sample_count!==512||result.samples.length!==512)throw Error('Capture did not return all 512 samples');
 	const spectrum=computeSpectrum(result.samples,result.sample_frequency_hz);
 	drawSpectrum(spectrum);
 	lastSpectrumTarget=target;
 	fftDownload.disabled=false;
-	fftStatus.textContent=`Analyzed ${result.sample_count} ${result.target} samples at ${result.sample_frequency_hz} Hz.`
+	fftStatus.textContent=`Analyzed ${result.sample_count} ${result.target} samples at ${result.sample_frequency_hz} Hz.`;
 	}catch(error){
 	fftStatus.textContent=error.message||'FFT analysis failed'
 	}finally{

@@ -4,7 +4,9 @@
 #include "queue_interfaces.h"
 
 
-// Variables
+// Configs
+constexpr int8_t DIREC_MULT = -1;
+
 
 
 // Task

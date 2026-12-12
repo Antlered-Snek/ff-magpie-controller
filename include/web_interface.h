@@ -31,6 +31,7 @@ void action_filter_cutoff();
 void action_servo_positions();
 void action_servo_position_status();
 void action_sensor_samples();
+void action_start_sensor_capture();
 void action_grabber();
 
 

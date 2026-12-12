@@ -34,6 +34,21 @@ bool readUnsigned(const char *key, uint32_t maxValue, uint32_t &value) {
 	return true;
 }
 
+bool readSensorTarget(DSPTarget &target, const char *&targetName) {
+	const String targetArg = server.arg("target");
+	if (targetArg == "encoder") {
+		target = DSPTarget::Encoder;
+		targetName = "encoder";
+		return true;
+	}
+	if (targetArg == "gyrometer") {
+		target = DSPTarget::Gyrometer;
+		targetName = "gyrometer";
+		return true;
+	}
+	return false;
+}
+
 bool readPidUpdate(PID_Constants &constants, PID_Update &update) {
 	
 	// if (!server.hasArg("mode") || !server.hasArg("kp") ||
@@ -310,30 +325,41 @@ void action_servo_position_status() {
 }
 
 void action_sensor_samples() {
-	const String targetArg = server.arg("target");
 	DSPTarget target;
 	const char *targetName;
-	if (targetArg == "encoder") {
-		target = DSPTarget::Encoder;
-		targetName = "encoder";
-	} else if (targetArg == "gyrometer") {
-		target = DSPTarget::Gyrometer;
-		targetName = "gyrometer";
-	} else {
+	if (!readSensorTarget(target, targetName)) {
 		sendError("Target must be encoder or gyrometer.");
 		return;
 	}
 
 	FFT_Samples samples{};
-	if (!get_sensor_samples(target, samples)) {
+	const SensorCaptureStatus status = get_sensor_capture(target, samples);
+	if (status == SensorCaptureStatus::Unavailable) {
 		server.send(503, "application/json",
-					"{\"error\":\"Sensor samples are not available.\"}");
+					"{\"error\":\"Sample capture state is unavailable.\"}");
+		return;
+	}
+	if (status == SensorCaptureStatus::Idle) {
+		server.send(409, "application/json",
+					"{\"error\":\"No sample capture is available for this target.\"}");
+		return;
+	}
+
+	if (status == SensorCaptureStatus::Capturing) {
+		char json[160];
+		snprintf(json, sizeof(json),
+				 "{\"state\":\"capturing\",\"sample_count\":%u,\"sample_capacity\":%u,"
+				 "\"sample_frequency_hz\":%.1f}",
+				 static_cast<unsigned>(samples.sample_count),
+				 static_cast<unsigned>(SENSOR_SAMPLE_CAPACITY),
+				 ODOMETRY_SAMPLE_FREQUENCY_HZ);
+		server.send(200, "application/json", json);
 		return;
 	}
 
 	String json;
-	json.reserve(8192);
-	json = "{\"target\":\"";
+	json.reserve(12000);
+	json = "{\"state\":\"complete\",\"target\":\"";
 	json += targetName;
 	json += "\",\"sample_frequency_hz\":";
 	json += String(samples.sample_frequency_hz, 3);
@@ -348,6 +374,35 @@ void action_sensor_samples() {
 	}
 	json += "]}";
 	server.send(200, "application/json", json);
+	clear_sensor_capture(target);
+}
+
+void action_start_sensor_capture() {
+	DSPTarget target;
+	const char *targetName;
+	if (!readSensorTarget(target, targetName)) {
+		sendError("Target must be encoder or gyrometer.");
+		return;
+	}
+	const SensorCaptureStartResult result = start_sensor_capture(target);
+	if (result == SensorCaptureStartResult::Busy) {
+		server.send(409, "application/json",
+					"{\"error\":\"A sample capture is already in progress.\"}");
+		return;
+	}
+	if (result == SensorCaptureStartResult::Unavailable) {
+		server.send(503, "application/json",
+					"{\"error\":\"Sample capture could not be started.\"}");
+		return;
+	}
+	char json[128];
+	snprintf(json, sizeof(json),
+			 "{\"state\":\"capturing\",\"target\":\"%s\",\"sample_capacity\":%u,"
+			 "\"sample_frequency_hz\":%.1f}",
+			 targetName,
+			 static_cast<unsigned>(SENSOR_SAMPLE_CAPACITY),
+			 ODOMETRY_SAMPLE_FREQUENCY_HZ);
+	server.send(202, "application/json", json);
 }
 
 void action_pid_status() {
@@ -419,19 +474,20 @@ void action_telemetry() {
 // handling
 void beginWebInterface() {
 	server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", PAGE); });
-	server.on("/api/status", 			HTTP_GET , [] { action_telemetry(); });
-	server.on("/api/velocity/linear",	HTTP_POST, [] { action_velocity(true); });
-	server.on("/api/velocity/angular",	HTTP_POST, [] { action_velocity(false); });
-	server.on("/api/pwm",				HTTP_POST, [] { action_pwm(); });
-	server.on("/api/tuning",			HTTP_POST, [] { action_tuning(false); });
-	server.on("/api/tuning/save",		HTTP_POST, [] { action_tuning(true); });
-	server.on("/api/tuning/status",		HTTP_GET,  [] { action_pid_status(); });
-	server.on("/api/tuning/gyro",		HTTP_POST, [] { action_gyro_calibration(); });
-	server.on("/api/tuning/cutoff",		HTTP_POST, [] { action_filter_cutoff(); });
-	server.on("/api/tuning/servo",		HTTP_POST, [] { action_servo_positions(); });
-	server.on("/api/tuning/servo/status",	HTTP_GET, [] { action_servo_position_status(); });
-	server.on("/api/tuning/samples",	HTTP_GET,  [] { action_sensor_samples(); });
-	server.on("/api/grabber",			HTTP_POST, [] { action_grabber(); });
+	server.on("/api/status", 				HTTP_GET , [] { action_telemetry(); });
+	server.on("/api/velocity/linear",		HTTP_POST, [] { action_velocity(true); });
+	server.on("/api/velocity/angular",		HTTP_POST, [] { action_velocity(false); });
+	server.on("/api/pwm",					HTTP_POST, [] { action_pwm(); });
+	server.on("/api/tuning",				HTTP_POST, [] { action_tuning(false); });
+	server.on("/api/tuning/save",			HTTP_POST, [] { action_tuning(true); });
+	server.on("/api/tuning/status",			HTTP_GET,  [] { action_pid_status(); });
+	server.on("/api/tuning/gyro",			HTTP_POST, [] { action_gyro_calibration(); });
+	server.on("/api/tuning/cutoff",			HTTP_POST, [] { action_filter_cutoff(); });
+	server.on("/api/tuning/servo",			HTTP_POST, [] { action_servo_positions(); });
+	server.on("/api/tuning/servo/status",	HTTP_GET,  [] { action_servo_position_status(); });
+	server.on("/api/tuning/samples",		HTTP_GET,  [] { action_sensor_samples(); });
+	server.on("/api/tuning/samples/start",	HTTP_POST, [] { action_start_sensor_capture(); });
+	server.on("/api/grabber",				HTTP_POST, [] { action_grabber(); });
 	server.onNotFound([] { server.send(404, "text/plain", "Not found"); });
 	server.begin();
 }

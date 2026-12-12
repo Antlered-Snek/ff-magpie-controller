@@ -91,7 +91,7 @@ void controller_task(void *parameter) {
 	while (true) {
 		// Read Low-Frequency Sensors
 		xQueueReceive(rangefinder, &lidar, 0);
-		xQueueReceive(grab, &arm, 0);
+		xQueuePeek(grab, &arm, 0);
 		xQueueReceive(battery_voltage, &battery, 0);
 
 		// Battery Safety
@@ -145,6 +145,9 @@ void controller_task(void *parameter) {
 		sent.move			= velocity_input;
 		sent.rangefinder	= lidar;
 		xQueueOverwrite(telemetry_data, &sent);
+
+		// Avoid monopolizing Core 1 while waiting for the next control update.
+		vTaskDelay(1);
 	}
 	vTaskDelete(NULL);
 }

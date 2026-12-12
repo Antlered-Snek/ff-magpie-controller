@@ -50,14 +50,16 @@ void driver_task(void *paramater) {
 // Function Definitions
 void update_encoder_direction(Raw_Drive command) {
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
-		encoder.direction.right = command.direction.right;
-		encoder.direction.left  = command.direction.left;
+		encoder.direction.right = command.direction.right * DIREC_MULT;
+		encoder.direction.left  = command.direction.left  * DIREC_MULT;
 		xSemaphoreGive(encoder.modify);
 	}
 }
 
 void drive_motor_raw(Raw_Drive command) {
 	update_encoder_direction(command);
+	const int8_t right_direction = command.direction.right * DIREC_MULT;
+	const int8_t left_direction  = command.direction.left * DIREC_MULT;
 
 	// Braking then Coasting
 	const bool is_stopping = (command.direction.right == 0) && (command.direction.left == 0);
@@ -76,7 +78,7 @@ void drive_motor_raw(Raw_Drive command) {
 	}
 
 	// Right Wheel
-	if (command.direction.right == 1) {				// Forward
+	if (right_direction == 1) {				// Forward
 		ledcWrite(MOT_R_0_CHANNEL, command.right_pwm);
 		ledcWrite(MOT_R_1_CHANNEL, 0);
 	}
@@ -86,7 +88,7 @@ void drive_motor_raw(Raw_Drive command) {
 	}
 
 	// Left Wheel
-	if (command.direction.left == 1) {					// Forward
+	if (left_direction == 1) {					// Forward
 		ledcWrite(MOT_L_0_CHANNEL, command.left_pwm);
 		ledcWrite(MOT_L_1_CHANNEL, 0);
 	}
