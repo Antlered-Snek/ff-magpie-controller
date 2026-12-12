@@ -6,6 +6,7 @@
 #include <cmath>
 #include "odometry.h"
 #include "pins.h"
+#include "driver.h"
 
 
 #define DEBUG_ENCODERS			Serial.printf("Encoder Ticks    |    Left: %6d ticks   Right: %6d ticks\n", encoder.pulses.left, encoder.pulses.right)
@@ -47,7 +48,7 @@ void odometry_task(void *parameter) {
 	// Time
 	static constexpr TickType_t xFrequency = pdMS_TO_TICKS(20);     // Consistent 50Hz, 20ms every loop
 	static TickType_t xLastWakeTime = xTaskGetTickCount();
-	const double delta_time = 1.0 / ODOMETRY_SAMPLE_FREQUENCY_HZ;
+	constexpr double delta_time = 1.0 / ODOMETRY_SAMPLE_FREQUENCY_HZ;
 
 	while (true) {
 		process_cutoff_update();
@@ -71,7 +72,7 @@ void odometry_task(void *parameter) {
 		if (counter >= prescaler) {
 			// DEBUG_ENCODERS;
 			// DEBUG_VELOCITY;
-			// DEBUG_LINEAR_VELOCITY;
+			DEBUG_LINEAR_VELOCITY;
 		}
 		else { counter++; }
 		
@@ -185,14 +186,21 @@ double read_wheel_encoders(float delta_time) {
 	static constexpr float pulses_per_revolution = 20;	
 	static constexpr float METERS_PER_PULSE = PI * diameter / pulses_per_revolution;
 
-	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction ) / delta_time;
-	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction) / delta_time;
+	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction  * DIREC_MULT) / delta_time;
+	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction * DIREC_MULT) / delta_time;
 	record_sensor_sample(DSPTarget::Encoder, right_velocity);
 
 	static double filtered_left_velocity  = 0.0;
 	static double filtered_right_velocity = 0.0;
-	filtered_left_velocity	+= wheel_speed_filter_alpha * (left_velocity  - filtered_left_velocity);
-	filtered_right_velocity	+= wheel_speed_filter_alpha * (right_velocity - filtered_right_velocity);
+	const auto filter_wheel_speed = [](double raw_velocity, double filtered_velocity) {
+		const bool at_start_or_stop = raw_velocity == 0.0 || filtered_velocity == 0.0;
+		const bool direction_changed = (raw_velocity > 0.0 && filtered_velocity < 0.0) ||
+									   (raw_velocity < 0.0 && filtered_velocity > 0.0);
+		if (at_start_or_stop || direction_changed) { return raw_velocity; }
+		return filtered_velocity + wheel_speed_filter_alpha * (raw_velocity - filtered_velocity);
+	};
+	filtered_left_velocity  = filter_wheel_speed(left_velocity, filtered_left_velocity);
+	filtered_right_velocity = filter_wheel_speed(right_velocity, filtered_right_velocity);
 
 	// Safely store wheel velocities
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {

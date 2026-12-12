@@ -15,8 +15,8 @@ const int ELECTROMAG_PIN = 19;
 const int SERVO_PIN		 = 18;
 
 // Serial1: Raspberry Pi 4
-const int SERIAL1_TX_PIN = 27;
-const int SERIAL1_RX_PIN = 14;
+const int SERIAL1_TX_PIN = 14;
+const int SERIAL1_RX_PIN = 27;
 
 // Serial2: Battery Failsafe
 const int SERIAL2_TX_PIN = -1;  // Disables

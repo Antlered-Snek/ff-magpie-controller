@@ -658,6 +658,10 @@ document.querySelectorAll('form').forEach(f=>{
 		let r=await fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f))}),j=await r.json();
 		if(!r.ok)throw Error(j.error);
 		msg.textContent=j.message;
+		if(f.id==='cutoff-form'){
+			estimatedCutoffHz=Number(f.elements.cutoff_hz.value);
+			drawSpectrum(lastSpectrum)
+		}
 		if(j.remaining_ms)run(f,j.remaining_ms);
 		else{
 		b.textContent='Stored!';
@@ -760,6 +764,8 @@ const fftCanvas=document.querySelector('#fft-canvas');
 const fftContext=fftCanvas.getContext('2d');
 let lastSpectrum=[];
 let lastSpectrumTarget='';
+const SHOW_ESTIMATED_CUTOFF=true;
+let estimatedCutoffHz=null;
 
 function computeSpectrum(samples,sampleRate){
 	if(samples.length<2||!Number.isFinite(sampleRate)||sampleRate<=0)throw Error('Not enough valid sensor samples');
@@ -845,6 +851,27 @@ function drawSpectrum(spectrum){
 	else fftContext.lineTo(x,y)
 	});
 	fftContext.stroke();
+	if(SHOW_ESTIMATED_CUTOFF&&estimatedCutoffHz!==null&&spectrum.length){
+		const sampleRate=50;
+		const angularCutoff=2*Math.PI*estimatedCutoffHz/sampleRate;
+		const cosCutoff=Math.cos(angularCutoff);
+		const radicand=(cosCutoff*cosCutoff)-(4*cosCutoff)+3;
+		const alpha=radicand>=0?cosCutoff-1+Math.sqrt(radicand):null;
+		if(alpha!==null&&alpha>0&&alpha<=1){
+			fftContext.fillStyle='#ffb86b';
+			spectrum.forEach((point,index)=>{
+				const omega=2*Math.PI*point.frequency/sampleRate;
+				const cosine=Math.cos(omega);
+				const magnitude=alpha/Math.sqrt(1+(1-alpha)*(1-alpha)-2*(1-alpha)*cosine);
+				const decibels=Math.max(-80,20*Math.log10(Math.max(magnitude,1e-12)));
+				const x=left+plotWidth*index/(spectrum.length-1);
+				const y=top+plotHeight*(-decibels/80);
+				fftContext.beginPath();
+				fftContext.arc(x,y,2.5,0,2*Math.PI);
+				fftContext.fill()
+			})
+		}
+	}
 	fftContext.fillStyle='#b8cbd3';
 	fftContext.fillText('0 Hz',left,height-8);
 	fftContext.textAlign='right';
