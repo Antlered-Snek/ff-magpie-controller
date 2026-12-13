@@ -200,11 +200,13 @@ double read_wheel_encoders(float delta_time) {
 	static double filtered_left_velocity  = 0.0;
 	static double filtered_right_velocity = 0.0;
 	const auto filter_wheel_speed = [](double raw_velocity, double filtered_velocity) {
-		const bool at_start_or_stop = raw_velocity == 0.0 || filtered_velocity == 0.0;
-		const bool direction_changed = (raw_velocity > 0.0 && filtered_velocity < 0.0) ||
-									   (raw_velocity < 0.0 && filtered_velocity > 0.0);
-		if (at_start_or_stop || direction_changed) { return raw_velocity; }
-		return filtered_velocity + wheel_speed_filter_alpha * (raw_velocity - filtered_velocity);
+		const bool at_stop = (raw_velocity == 0.0);
+		const bool direction_changed = (raw_velocity > 0.0 && filtered_velocity < 0.0) || (raw_velocity < 0.0 && filtered_velocity > 0.0);
+		double output;
+
+		if (at_stop || direction_changed) { output = raw_velocity; }
+		else							  { output = filtered_velocity + wheel_speed_filter_alpha * (raw_velocity - filtered_velocity); }
+		return output;
 	};
 	filtered_left_velocity  = filter_wheel_speed(left_velocity, filtered_left_velocity);
 	filtered_right_velocity = filter_wheel_speed(right_velocity, filtered_right_velocity);
