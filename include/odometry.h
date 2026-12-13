@@ -20,6 +20,8 @@
 // Constants
 constexpr double ODOMETRY_SAMPLE_FREQUENCY_HZ = 50.0;
 constexpr uint16_t SENSOR_SAMPLE_CAPACITY = 512;
+// 256 samples at 50 Hz cover approximately five seconds.
+constexpr uint16_t PID_SAMPLE_CAPACITY = 256;
 constexpr double GYRO_SCALE_250 = 131.0;
 
 // Variables
@@ -60,6 +62,24 @@ bool calculate_alpha(double cutoff_freq_hz, double sample_freq_hz, double &alpha
 SensorCaptureStartResult start_sensor_capture(DSPTarget target);
 SensorCaptureStatus get_sensor_capture(DSPTarget target, FFT_Samples &samples);
 void clear_sensor_capture(DSPTarget target);
+bool start_pid_capture(PID_ControlTarget target, double desired_value, uint32_t duration_ms);
+void record_pid_sample(PID_ControlTarget target, double measured_value);
+void finish_pid_capture();
+enum class PIDCaptureStatus : uint8_t {
+	Idle,
+	Capturing,
+	Complete,
+	Unavailable
+};
+struct PID_Capture {
+	double samples[PID_SAMPLE_CAPACITY]{};
+	uint16_t sample_count = 0;
+	uint16_t sample_capacity = 0;
+	double desired_value = 0.0;
+	double sample_frequency_hz = 0.0;
+	PID_ControlTarget target = PID_ControlTarget::Linear;
+};
+PIDCaptureStatus get_pid_capture(PID_Capture &capture);
 	// FFT
 void record_sensor_sample(DSPTarget target, double sample);
 	// Cutoff Frequency Update

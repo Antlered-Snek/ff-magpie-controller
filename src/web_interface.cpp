@@ -124,6 +124,10 @@ void action_velocity(bool is_linear) {
 		sendError("Enter a finite velocity and duration (1-600000 ms).");
 		return;
 	}
+	const PID_ControlTarget captureTarget = is_linear
+		? PID_ControlTarget::Linear
+		: PID_ControlTarget::Angular;
+	const double desiredValue = is_linear ? value : value * DEG_TO_RAD;
 	if (is_linear) {
 		pilot_state.move.linear = value;
 		pilot_state.move.angular = 0.0;
@@ -138,6 +142,25 @@ void action_velocity(bool is_linear) {
 
 	// Send to Queue and Message
 	BaseType_t queueResult = xQueueOverwrite(desired_twist, &pilot_state.move);
+	if (queueResult != pdPASS) {
+		pilot_state.timer.duration = 0;
+		pilot_state.timedCommand = TimedCommandType::None;
+		finish_pid_capture();
+		server.send(500, "application/json",
+					"{\"error\":\"Velocity command could not be sent to the controller.\"}");
+		return;
+	}
+	if (!start_pid_capture(captureTarget, desiredValue, duration)) {
+		pilot_state.move.linear = 0.0;
+		pilot_state.move.angular = 0.0;
+		pilot_state.timer.duration = 0;
+		pilot_state.timedCommand = TimedCommandType::None;
+		finish_pid_capture();
+		xQueueOverwrite(desired_twist, &pilot_state.move);
+		server.send(503, "application/json",
+					"{\"error\":\"PID sampling was unavailable; velocity command stopped.\"}");
+		return;
+	}
 	// Debug only: report accepted web velocity and queue result.
 	Serial.printf(
 		"DEBUG Web velocity: linear=%.3f angular=%.3f target_twist=%s\n",
@@ -181,8 +204,21 @@ void action_pwm() {
 	if (queueResult != pdPASS) {
 		pilot_state.timer.duration = 0;
 		pilot_state.timedCommand = TimedCommandType::None;
+		finish_pid_capture();
 		server.send(500, "application/json",
 					"{\"error\":\"PWM request could not be sent to the controller.\"}");
+		return;
+	}
+	if (!start_pid_capture(PID_ControlTarget::Yaw, 0.0, duration)) {
+		pilot_state.drive.pwm = 0;
+		pilot_state.drive.direction.left = 0;
+		pilot_state.drive.direction.right = 0;
+		pilot_state.timer.duration = 0;
+		pilot_state.timedCommand = TimedCommandType::None;
+		finish_pid_capture();
+		xQueueOverwrite(pwm_request, &pilot_state.drive);
+		server.send(503, "application/json",
+					"{\"error\":\"PID sampling was unavailable; PWM command stopped.\"}");
 		return;
 	}
 	
@@ -274,6 +310,35 @@ void action_filter_cutoff() {
 	}
 	server.send(200, "application/json",
 				"{\"message\":\"Cutoff update queued for odometry.\"}");
+}
+
+void action_filter_cutoff_status() {
+	DSPTarget target;
+	const char *targetName;
+	if (!readSensorTarget(target, targetName)) {
+		sendError("Target must be encoder or gyrometer.");
+		return;
+	}
+
+	double cutoffFrequency = get_cutoff_frequency(target);
+	if (cutoffFrequency <= 0.0) {
+		const double alpha = target == DSPTarget::Encoder
+			? wheel_speed_filter_alpha
+			: gyro_z_filter_alpha;
+		const double cosine = (2.0 - alpha * alpha - 2.0 * alpha) /
+							  (2.0 * (1.0 - alpha));
+		if (std::isfinite(cosine) && alpha > 0.0 && alpha < 1.0) {
+			const double clampedCosine = cosine < -1.0 ? -1.0 : (cosine > 1.0 ? 1.0 : cosine);
+			cutoffFrequency = std::acos(clampedCosine) *
+							  ODOMETRY_SAMPLE_FREQUENCY_HZ / (2.0 * PI);
+		}
+	}
+
+	char json[96];
+	snprintf(json, sizeof(json),
+			 "{\"target\":\"%s\",\"cutoff_hz\":%.9g}",
+			 targetName, static_cast<double>(cutoffFrequency));
+	server.send(200, "application/json", json);
 }
 
 void action_servo_positions() {
@@ -405,12 +470,76 @@ void action_start_sensor_capture() {
 	server.send(202, "application/json", json);
 }
 
+void action_pid_samples() {
+	PID_Capture capture{};
+	const PIDCaptureStatus status = get_pid_capture(capture);
+	if (status == PIDCaptureStatus::Unavailable) {
+		server.send(503, "application/json",
+					"{\"error\":\"PID sample capture is unavailable.\"}");
+		return;
+	}
+	if (status == PIDCaptureStatus::Idle) {
+		server.send(409, "application/json",
+					"{\"error\":\"No PID sample capture is available.\"}");
+		return;
+	}
+
+	const char *targetName = capture.target == PID_ControlTarget::Linear
+		? "linear"
+		: capture.target == PID_ControlTarget::Angular ? "angular" : "yaw correction";
+	if (status == PIDCaptureStatus::Capturing) {
+		char json[192];
+		snprintf(json, sizeof(json),
+				 "{\"state\":\"capturing\",\"target\":\"%s\",\"sample_count\":%u,"
+				 "\"sample_capacity\":%u,\"sample_frequency_hz\":%.1f}",
+				 targetName,
+				 static_cast<unsigned>(capture.sample_count),
+				 static_cast<unsigned>(capture.sample_capacity),
+				 capture.sample_frequency_hz);
+		server.send(200, "application/json", json);
+		return;
+	}
+
+	String json;
+	json.reserve(6000);
+	json = "{\"state\":\"complete\",\"target\":\"";
+	json += targetName;
+	json += "\",\"desired_value\":";
+	json += String(capture.desired_value, 9);
+	json += ",\"sample_frequency_hz\":";
+	json += String(capture.sample_frequency_hz, 3);
+	json += ",\"sample_count\":";
+	json += String(capture.sample_count);
+	json += ",\"samples\":[";
+	for (uint16_t i = 0; i < capture.sample_count; ++i) {
+		if (i > 0) { json += ','; }
+		char sample[24];
+		snprintf(sample, sizeof(sample), "%.9g", capture.samples[i]);
+		json += sample;
+	}
+	json += "]}";
+	server.send(200, "application/json", json);
+}
+
 void action_pid_status() {
-	char json[512];
+	double encoderCutoff = get_cutoff_frequency(DSPTarget::Encoder);
+	double gyrometerCutoff = get_cutoff_frequency(DSPTarget::Gyrometer);
+	const auto cutoffFromAlpha = [](double alpha) {
+		if (!std::isfinite(alpha) || alpha <= 0.0 || alpha >= 1.0) { return 0.0; }
+		const double cosine = (2.0 - alpha * alpha - 2.0 * alpha) / (2.0 * (1.0 - alpha));
+		if (!std::isfinite(cosine)) { return 0.0; }
+		const double clampedCosine = cosine < -1.0 ? -1.0 : (cosine > 1.0 ? 1.0 : cosine);
+		return std::acos(clampedCosine) * ODOMETRY_SAMPLE_FREQUENCY_HZ / (2.0 * PI);
+	};
+	if (encoderCutoff <= 0.0) { encoderCutoff = cutoffFromAlpha(wheel_speed_filter_alpha); }
+	if (gyrometerCutoff <= 0.0) { gyrometerCutoff = cutoffFromAlpha(gyro_z_filter_alpha); }
+
+	char json[768];
 	snprintf(json, sizeof(json),
 			 "{\"linear\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g,\"kvf\":%.17g,\"ksf\":%.17g},"
 			 "\"angular\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g,\"kvf\":%.17g,\"ksf\":%.17g},"
-			 "\"yaw\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g}}",
+			 "\"yaw\":{\"kp\":%.17g,\"ki\":%.17g,\"kd\":%.17g},"
+			 "\"cutoffs\":{\"encoder\":%.9g,\"gyrometer\":%.9g}}",
 			 pilot_state.pid_constants.linear.kp,
 			 pilot_state.pid_constants.linear.ki,
 			 pilot_state.pid_constants.linear.kd,
@@ -423,7 +552,9 @@ void action_pid_status() {
 			 pilot_state.pid_constants.angular.ksf,
 			 pilot_state.pid_constants.yaw.kp,
 			 pilot_state.pid_constants.yaw.ki,
-			 pilot_state.pid_constants.yaw.kd);
+			 pilot_state.pid_constants.yaw.kd,
+			 encoderCutoff,
+			 gyrometerCutoff);
 	server.send(200, "application/json", json);
 }
 
@@ -483,10 +614,12 @@ void beginWebInterface() {
 	server.on("/api/tuning/status",			HTTP_GET,  [] { action_pid_status(); });
 	server.on("/api/tuning/gyro",			HTTP_POST, [] { action_gyro_calibration(); });
 	server.on("/api/tuning/cutoff",			HTTP_POST, [] { action_filter_cutoff(); });
+	server.on("/api/tuning/cutoff/status",	HTTP_GET,  [] { action_filter_cutoff_status(); });
 	server.on("/api/tuning/servo",			HTTP_POST, [] { action_servo_positions(); });
 	server.on("/api/tuning/servo/status",	HTTP_GET,  [] { action_servo_position_status(); });
 	server.on("/api/tuning/samples",		HTTP_GET,  [] { action_sensor_samples(); });
 	server.on("/api/tuning/samples/start",	HTTP_POST, [] { action_start_sensor_capture(); });
+	server.on("/api/tuning/pid-samples",	HTTP_GET,  [] { action_pid_samples(); });
 	server.on("/api/grabber",				HTTP_POST, [] { action_grabber(); });
 	server.onNotFound([] { server.send(404, "text/plain", "Not found"); });
 	server.begin();

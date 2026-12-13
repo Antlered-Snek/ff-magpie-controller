@@ -2,6 +2,7 @@
 #include "controller.h"
 #include "queue_interfaces.h"
 #include "pilot.h"
+#include "odometry.h"
 
 
 TaskHandle_t controller_xHandle = NULL;
@@ -132,6 +133,17 @@ void controller_task(void *parameter) {
 		const bool is_linear_motion				= is_linear_pwm_motion 	|| is_linear_velocity_motion;
 		const bool command_updated				= manual_pwm_control() ? pwm_command_updated : desired_command_updated;
 		update_yaw_correction_pid(is_linear_motion, command_updated, gyro_sample_updated);
+
+		// Sample only fresh odometry values for web-started timed PID commands.
+		if (gyro_sample_updated) {
+			if (pilot_state.timedCommand == TimedCommandType::LinearVelocity) {
+				record_pid_sample(PID_ControlTarget::Linear, velocity_input.linear);
+			} else if (pilot_state.timedCommand == TimedCommandType::AngularVelocity) {
+				record_pid_sample(PID_ControlTarget::Angular, velocity_input.angular);
+			} else if (pilot_state.timedCommand == TimedCommandType::Pwm) {
+				record_pid_sample(PID_ControlTarget::Yaw, accumulated_yaw);
+			}
+		}
 
 			// Type of Control Command
 		if 		( manual_pwm_control() ) 	{ if (pwm_command_updated || gyro_sample_updated) { update_pwm_request(pwm_command); } }
@@ -295,17 +307,24 @@ void compute_pid_and_update_motors(bool gyro_sample_updated) {
 void update_motors(bool is_turning, bool is_moving) {
 	Raw_Drive sent{};
 	double desired_direction;
-	double feedforward_output;
+	double velocity_feedforward_output;
+	double static_feedforward_output;
+	double pre_converted_pwm;
+
+	// Adding Feedforward to PWM Output
 	if		(is_turning) {
-		desired_direction  = (velocity_desired.angular >= 0) ? 1.0 : -1.0;
-		feedforward_output = (angular_ff.kvf * velocity_desired.angular) + angular_ff.ksf;
+		desired_direction 			= (velocity_desired.angular >= 0) ? 1.0 : -1.0;
+		velocity_feedforward_output	= angular_ff.kvf * velocity_desired.angular;
+		static_feedforward_output	= angular_ff.ksf;
+		pre_converted_pwm			= ((pwm_output + velocity_feedforward_output) * desired_direction) + static_feedforward_output;
 	}
 	else if (is_moving) {
-		desired_direction  = (velocity_desired.linear >= 0) ? 1.0 : -1.0;
-		feedforward_output = (linear_ff.kvf * velocity_desired.linear) + linear_ff.kvf;
+		desired_direction			= (velocity_desired.linear >= 0) ? 1.0 : -1.0;
+		velocity_feedforward_output = linear_ff.kvf * velocity_desired.linear;
+		static_feedforward_output	= linear_ff.ksf;
+		pre_converted_pwm			= ((pwm_output + velocity_feedforward_output) * desired_direction) + static_feedforward_output;
 	}
-	const double pre_converted_pwm = (is_turning || is_moving) ? ((pwm_output + feedforward_output) * desired_direction) : 0.0;
-
+	else { pre_converted_pwm = 0.0; }
 
 	// Determine Direction and PWM Magnitude
 	if		(is_turning) {

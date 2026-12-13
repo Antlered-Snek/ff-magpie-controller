@@ -121,6 +121,8 @@ void apply_serial_command(char *line) {
 	else if (strcmp(stateValue, "0") == 0 || strcasecmp(stateValue, "false") == 0)	{ grabberState = false; }
 	else { return; }
 
+	finish_pid_capture();
+
 	// Update Data
 	pilot_state.move.linear		= linear;
 	pilot_state.move.angular	= angular;
@@ -169,6 +171,8 @@ void expire_timed_command() {
 		static_cast<uint32_t>(millis() - pilot_state.timer.started) < pilot_state.timer.duration) {
 		return;
 	}
+
+	finish_pid_capture();
 
 	if		(pilot_state.timedCommand == TimedCommandType::LinearVelocity) {
 		pilot_state.move.linear = 0;

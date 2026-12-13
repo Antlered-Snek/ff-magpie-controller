@@ -9,10 +9,12 @@ R"HTML(
 <title>Magpie Tuning</title>
 <style>
 :root {
+	
+	/* Dark Mode */
 	--color-page-background: #101923;
 	--color-page-text: #edf4f7;
 	--color-button-background: #304451;
-	--color-button-text: white;
+	--color-button-text: #ffffff;
 	--color-accent: #55d6be;
 	--color-accent-text: #09241f;
 	--color-panel-background: #192632;
@@ -22,6 +24,25 @@ R"HTML(
 	--color-toggle-background: #8b3434;
 	--color-success: #267c54;
 	--color-switch-background: #52636d;
+	--color-grid-line: #344754;
+	--color-desired: #ffb86b;
+	
+	/* Light Mode */
+	/* --color-page-background: #ffffff;
+	--color-page-text: #000000;
+	--color-button-background: #304451;
+	--color-button-text: #ffffff;
+	--color-accent: #55d6be;
+	--color-accent-text: #000000;
+	--color-panel-background: #b7b7b7;
+	--color-label-text: #b8cbd3;
+	--color-input-border: #49606c;
+	--color-error-text: #ff9a91;
+	--color-toggle-background: #8b3434;
+	--color-success: #267c54;
+	--color-switch-background: #52636d;
+	--color-grid-line: #344754;
+	--color-desired: #ffb86b; */
 }
 * {
 	box-sizing: border-box;
@@ -298,9 +319,68 @@ form button {
 	background: var(--color-page-background);
 	border-radius: 8px;
 }
+#fft-legend {
+	display: flex;
+	gap: 16px;
+	margin-top: 8px;
+}
+#fft-legend .measured::before,
+#fft-legend .estimated::before {
+	display: inline-block;
+	width: 12px;
+	height: 3px;
+	margin: 0 6px 3px 0;
+	content: "";
+}
+#fft-legend .measured::before {
+	background: var(--color-accent);
+}
+#fft-legend .estimated::before {
+	background: var(--color-desired);
+}
 #fft-status {
 	min-height: 1.5em;
 	overflow-wrap: anywhere;
+}
+#pid-plot-toggle label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+#pid-plot-toggle input {
+	display: inline-block;
+	width: auto;
+	margin: 0;
+}
+#pid-plot-canvas {
+	display: block;
+	width: 100%;
+	height: 260px;
+	background: var(--color-page-background);
+	border-radius: 8px;
+}
+#pid-plot-status {
+	min-height: 1.5em;
+	overflow-wrap: anywhere;
+}
+#pid-plot-legend {
+	display: flex;
+	gap: 16px;
+	margin-bottom: 8px;
+}
+#pid-plot-legend .measured::before,
+#pid-plot-legend .desired::before {
+	display: inline-block;
+	width: 12px;
+	height: 3px;
+	margin: 0 6px 3px 0;
+	content: "";
+}
+#pid-plot-legend .measured::before {
+	background: var(--color-accent);
+}
+#pid-plot-legend .desired::before {
+	background: var(--color-desired);
 }
 .feedforward-grid {
 	display: grid;
@@ -432,6 +512,15 @@ form button {
 	<div class="run" hidden></div>
 	</form>
 </section>
+<div id="pid-plot-toggle">
+	<label><input id="pid-plot-checkbox" type="checkbox"> Show PID plot</label>
+</div>
+<div id="pid-plot-panel" hidden>
+	<h3 id="pid-plot-title">PID response</h3>
+	<p id="pid-plot-status" role="status">Start a web control command to capture its PID response.</p>
+	<div id="pid-plot-legend"><span class="measured">Measured</span><span class="desired">Desired</span></div>
+	<canvas id="pid-plot-canvas" aria-label="PID desired and measured values over time"></canvas>
+</div>
 </section>
 
 <section id="tuning-panel">
@@ -499,15 +588,23 @@ form button {
 	<div class="fft-controls">
 		<button id="fft-analyze" type="button">Capture samples and analyze FFT</button>
 		<button id="fft-download" type="button" disabled>Download FFT data as CSV</button>
+		<button id="fft-scale" type="button" aria-pressed="true">Y-axis: Logarithmic</button>
 	</div>
 	<progress id="fft-progress" max="512" value="0" aria-label="Sample capture progress"></progress>
 	<p id="fft-status" role="status">Ready to capture 512 samples.</p>
+	<div id="fft-legend"><span class="measured">Measured</span><span class="estimated">Estimated</span></div>
 	<canvas id="fft-canvas" aria-label="Sensor frequency spectrum"></canvas>
 </section>
 </div>
 </div>
 
 <script>
+const style=getComputedStyle(document.documentElement);
+const colorGridLine=style.getPropertyValue('--color-grid-line').trim();
+const colorLabelText=style.getPropertyValue('--color-label-text').trim();
+const colorPageText=style.getPropertyValue('--color-page-text').trim();
+const colorAccent=style.getPropertyValue('--color-accent').trim();
+const colorDesired=style.getPropertyValue('--color-desired').trim();
 const buttons=[...document.querySelectorAll('nav button')];
 const msg=document.querySelector('#msg');
 
@@ -663,10 +760,18 @@ document.querySelectorAll('form').forEach(f=>{
 		if(!r.ok)throw Error(j.error);
 		msg.textContent=j.message;
 		if(f.id==='cutoff-form'){
-			estimatedCutoffHz=Number(f.elements.cutoff_hz.value);
+			const target=f.elements.target.value;
+			estimatedCutoffByTarget[target]=Number(f.elements.cutoff_hz.value);
+			cutoffByTarget[target]=estimatedCutoffByTarget[target];
+			estimatedCutoffHz=estimatedCutoffByTarget[target];
+			updateEstimatedSpectrum(f.elements.target.value);
+			if(fftResults[target])fftResults[target].cutoffHz=cutoffByTarget[target];
 			drawSpectrum(lastSpectrum)
 		}
 		if(j.remaining_ms)run(f,j.remaining_ms);
+		if(f.action.endsWith('/api/velocity/linear')||
+		   f.action.endsWith('/api/velocity/angular')||
+		   f.action.endsWith('/api/pwm'))startPidCapturePolling(f.action);
 		else{
 		b.textContent='Stored!';
 		setTimeout(()=>b.textContent=old,900)
@@ -679,6 +784,167 @@ document.querySelectorAll('form').forEach(f=>{
 	}
 	}
 });
+
+const pidPlotCheckbox=document.querySelector('#pid-plot-checkbox');
+const pidPlotPanel=document.querySelector('#pid-plot-panel');
+const pidPlotTitle=document.querySelector('#pid-plot-title');
+const pidPlotStatus=document.querySelector('#pid-plot-status');
+const pidPlotCanvas=document.querySelector('#pid-plot-canvas');
+const pidPlotContext=pidPlotCanvas.getContext('2d');
+let pidPlotCapture=null;
+let pidCaptureGeneration=0;
+let pidPlotMouse=null;
+const pidPlotNames={
+	linear:'Linear velocity',
+	angular:'Angular velocity',
+	'yaw correction':'Yaw correction'
+};
+
+pidPlotCheckbox.onchange=()=>{
+	pidPlotPanel.hidden=!pidPlotCheckbox.checked;
+	if(pidPlotCheckbox.checked)drawPidPlot()
+};
+pidPlotCanvas.onmousemove=event=>{
+	const bounds=pidPlotCanvas.getBoundingClientRect();
+	pidPlotMouse={x:event.clientX-bounds.left,y:event.clientY-bounds.top};
+	drawPidPlot()
+};
+pidPlotCanvas.onmouseleave=()=>{
+	pidPlotMouse=null;
+	drawPidPlot()
+};
+
+function drawPidPlot(){
+	const bounds=pidPlotCanvas.getBoundingClientRect();
+	if(bounds.width===0)return;
+	const pixelRatio=window.devicePixelRatio||1;
+	pidPlotCanvas.width=Math.round(bounds.width*pixelRatio);
+	pidPlotCanvas.height=Math.round(bounds.height*pixelRatio);
+	pidPlotContext.setTransform(pixelRatio,0,0,pixelRatio,0,0);
+	const width=bounds.width,height=bounds.height;
+	const left=58,right=12,top=14,bottom=38;
+	const plotWidth=width-left-right,plotHeight=height-top-bottom;
+	pidPlotContext.clearRect(0,0,width,height);
+	pidPlotContext.font='12px system-ui';
+	pidPlotContext.strokeStyle=colorGridLine;
+	pidPlotContext.fillStyle=colorLabelText;
+	for(let tick=0;tick<=4;tick++){
+		const y=top+plotHeight*tick/4;
+		pidPlotContext.beginPath();
+		pidPlotContext.moveTo(left,y);
+		pidPlotContext.lineTo(width-right,y);
+		pidPlotContext.stroke();
+	}
+	if(!pidPlotCapture||!pidPlotCapture.samples.length)return;
+
+	const samples=pidPlotCapture.samples;
+	const allValues=[pidPlotCapture.desiredValue,...samples];
+	let minValue=Math.min(...allValues),maxValue=Math.max(...allValues);
+	if(minValue===maxValue){minValue-=0.5;maxValue+=0.5}
+	const padding=(maxValue-minValue)*0.1;
+	minValue-=padding;
+	maxValue+=padding;
+	const duration=Math.max((samples.length-1)/pidPlotCapture.sampleRate,1/pidPlotCapture.sampleRate);
+	const yForValue=value=>top+plotHeight*(maxValue-value)/(maxValue-minValue);
+	const xForTime=time=>left+plotWidth*time/duration;
+	for(let tick=0;tick<=4;tick++){
+		const value=maxValue-(maxValue-minValue)*tick/4;
+		const y=top+plotHeight*tick/4;
+		pidPlotContext.fillText(Number(value.toPrecision(3)).toString(),4,y+4)
+	}
+	pidPlotContext.fillText('0 s',left,height-8);
+	pidPlotContext.fillText(`${duration.toFixed(2)} s`,width-right-42,height-8);
+	pidPlotContext.fillText('Time (s)',width/2-20,height-8);
+
+	pidPlotContext.strokeStyle=colorDesired;
+	pidPlotContext.setLineDash([6,4]);
+	pidPlotContext.beginPath();
+	const desiredY=yForValue(pidPlotCapture.desiredValue);
+	pidPlotContext.moveTo(left,desiredY);
+	pidPlotContext.lineTo(width-right,desiredY);
+	pidPlotContext.stroke();
+	pidPlotContext.setLineDash([])
+
+	pidPlotContext.strokeStyle=colorAccent;
+	pidPlotContext.lineWidth=2;
+	pidPlotContext.beginPath();
+	samples.forEach((value,index)=>{
+		const x=xForTime(index/pidPlotCapture.sampleRate);
+		const y=yForValue(value);
+		if(index===0)pidPlotContext.moveTo(x,y);
+		else pidPlotContext.lineTo(x,y)
+	});
+	pidPlotContext.stroke();
+	if(samples.length===1){
+		pidPlotContext.fillStyle=colorAccent;
+		pidPlotContext.beginPath();
+		pidPlotContext.arc(xForTime(0),yForValue(samples[0]),3,0,2*Math.PI);
+		pidPlotContext.fill()
+	}
+
+	if(pidPlotMouse&&pidPlotMouse.x>=left&&pidPlotMouse.x<=width-right&&pidPlotMouse.y>=top&&pidPlotMouse.y<=height-bottom){
+		const time=duration*(pidPlotMouse.x-left)/plotWidth;
+		const value=maxValue-(maxValue-minValue)*(pidPlotMouse.y-top)/plotHeight;
+		pidPlotContext.save();
+		pidPlotContext.setLineDash([3,3]);
+		pidPlotContext.strokeStyle=colorLabelText;
+		pidPlotContext.beginPath();
+		pidPlotContext.moveTo(pidPlotMouse.x,top);
+		pidPlotContext.lineTo(pidPlotMouse.x,height-bottom);
+		pidPlotContext.moveTo(left,pidPlotMouse.y);
+		pidPlotContext.lineTo(width-right,pidPlotMouse.y);
+		pidPlotContext.stroke();
+		pidPlotContext.setLineDash([]);
+		pidPlotContext.fillStyle=colorPageText;
+		pidPlotContext.fillText(`${time.toFixed(3)} s, ${Number(value.toPrecision(4))}`,pidPlotMouse.x+8>width-180?pidPlotMouse.x-188:pidPlotMouse.x+8,Math.max(top+12,pidPlotMouse.y-8));
+		pidPlotContext.restore()
+	}
+}
+
+async function startPidCapturePolling(action){
+	const generation=++pidCaptureGeneration;
+	pidPlotCapture=null;
+	const target=action.endsWith('/api/velocity/linear')
+		?'linear'
+		:action.endsWith('/api/velocity/angular')?'angular':'yaw correction';
+	pidPlotTitle.textContent=`${pidPlotNames[target]} PID response`;
+	pidPlotStatus.textContent='Sampling while the command runs...';
+	drawPidPlot();
+	try{
+		while(generation===pidCaptureGeneration){
+			await new Promise(resolve=>setTimeout(resolve,200));
+			const response=await fetch('/api/tuning/pid-samples');
+			const result=await response.json();
+			if(generation!==pidCaptureGeneration)return;
+			if(!response.ok)throw Error(result.error||'Could not retrieve PID samples');
+			if(result.state==='capturing'){
+				pidPlotStatus.textContent=`Sampling ${result.target} PID response (${result.sample_count}/${result.sample_capacity})...`;
+				continue
+			}
+			if(result.state!=='complete')throw Error('PID sample capture stopped unexpectedly');
+			if(!Array.isArray(result.samples)||result.samples.length!==result.sample_count||
+			   result.sample_count===0||!Number.isFinite(result.sample_frequency_hz)||
+			   result.sample_frequency_hz<=0||!Number.isFinite(result.desired_value)||
+			   result.samples.some(value=>!Number.isFinite(value))){
+				pidPlotStatus.textContent='No valid odometry samples were collected during this command.';
+				return
+			}
+			pidPlotCapture={
+				samples:result.samples,
+				desiredValue:result.desired_value,
+				sampleRate:result.sample_frequency_hz
+			};
+			pidPlotTitle.textContent=`${pidPlotNames[result.target]} PID response`;
+			pidPlotStatus.textContent=`Captured ${result.sample_count} samples at ${result.sample_frequency_hz} Hz.`;
+			drawPidPlot();
+			return
+		}
+	}catch(error){
+		if(generation===pidCaptureGeneration)pidPlotStatus.textContent=error.message||'PID sampling failed'
+	}
+}
+
+window.addEventListener('resize',drawPidPlot);
 
 const servoForm=document.querySelector('#servo-form');
 const servoStatus=document.querySelector('#servo-status');
@@ -766,10 +1032,70 @@ const fftStatus=document.querySelector('#fft-status');
 const fftProgress=document.querySelector('#fft-progress');
 const fftCanvas=document.querySelector('#fft-canvas');
 const fftContext=fftCanvas.getContext('2d');
+fftCanvas.onmousemove=event=>{
+	const bounds=fftCanvas.getBoundingClientRect();
+	fftMouse={x:event.clientX-bounds.left,y:event.clientY-bounds.top};
+	drawSpectrum(lastSpectrum)
+};
+fftCanvas.onmouseleave=()=>{
+	fftMouse=null;
+	drawSpectrum(lastSpectrum)
+};
 let lastSpectrum=[];
 let lastSpectrumTarget='';
-const SHOW_ESTIMATED_CUTOFF=true;
+let lastSamples=[];
+let lastSampleRate=0;
+let estimatedSpectrum=[];
 let estimatedCutoffHz=null;
+let fftMouse=null;
+const fftResults={};
+const cutoffByTarget={};
+const estimatedCutoffByTarget={};
+let logarithmicYAxis=true;
+const fftScaleButton=document.querySelector('#fft-scale');
+const dspTarget=document.querySelector('#dsp-target');
+
+function cacheFftResult(target){
+	if(!target||!lastSamples.length)return;
+	fftResults[target]={spectrum:lastSpectrum,samples:lastSamples,sampleRate:lastSampleRate,
+		cutoffHz:cutoffByTarget[target]||null}
+}
+
+async function loadCutoffTarget(target){
+	try{
+	const response=await fetch(`/api/tuning/cutoff/status?target=${encodeURIComponent(target)}`);
+	const status=await response.json();
+	if(!response.ok)throw Error(status.error||'Could not load saved cutoff');
+	cutoffByTarget[target]=Number(status.cutoff_hz);
+	if(!estimatedCutoffByTarget[target])estimatedCutoffByTarget[target]=cutoffByTarget[target]
+	}catch(error){
+	fftStatus.textContent=error.message||'Could not load cutoff frequency'
+	}
+	const cutoffForm=document.querySelector('#cutoff-form');
+	cutoffForm.elements.cutoff_hz.value=cutoffByTarget[target]||'';
+	estimatedCutoffHz=estimatedCutoffByTarget[target]||cutoffByTarget[target]||null;
+	const cached=fftResults[target];
+	if(cached){
+		lastSamples=cached.samples;
+		lastSampleRate=cached.sampleRate;
+		lastSpectrumTarget=target;
+		lastSpectrum=cached.spectrum;
+		updateEstimatedSpectrum(target);
+		drawSpectrum(lastSpectrum)
+	}else{
+		lastSamples=[];
+		lastSampleRate=0;
+		lastSpectrumTarget=target;
+		lastSpectrum=[];
+		estimatedSpectrum=[];
+		drawSpectrum([])
+	}
+}
+
+dspTarget.onchange=()=>{
+	if(lastSpectrumTarget)cacheFftResult(lastSpectrumTarget);
+	loadCutoffTarget(dspTarget.value)
+};
 
 function computeSpectrum(samples,sampleRate){
 	if(samples.length<2||!Number.isFinite(sampleRate)||sampleRate<=0)throw Error('Not enough valid sensor samples');
@@ -829,10 +1155,11 @@ function drawSpectrum(spectrum){
 	const width=bounds.width,height=bounds.height;
 	const left=48,right=12,top=12,bottom=32;
 	const plotWidth=width-left-right,plotHeight=height-top-bottom;
+	const peak=Math.max(...spectrum.map(point=>point.magnitude),...estimatedSpectrum.map(point=>point.magnitude),1e-12);
 	fftContext.clearRect(0,0,width,height);
 	fftContext.font='12px system-ui';
-	fftContext.strokeStyle='#344754';
-	fftContext.fillStyle='#b8cbd3';
+	fftContext.strokeStyle=colorGridLine;
+	fftContext.fillStyle=colorLabelText;
 	fftContext.lineWidth=1;
 	for(let tick=0;tick<=4;tick++){
 	const y=top+plotHeight*tick/4;
@@ -840,47 +1167,68 @@ function drawSpectrum(spectrum){
 	fftContext.moveTo(left,y);
 	fftContext.lineTo(width-right,y);
 	fftContext.stroke();
-	fftContext.fillText(`${-20*tick} dB`,4,y+4)
+	const tickValue=1-tick/4;
+	const label=logarithmicYAxis?`${-20*tick} dB`:Number((peak*tickValue).toPrecision(3)).toString();
+	fftContext.fillText(label,4,y+4)
 	}
+	fftContext.textAlign='center';
+	fftContext.fillText('Frequency (Hz)',left+plotWidth/2,height-8);
+	fftContext.textAlign='left';
 	if(!spectrum.length)return;
-	const peak=Math.max(...spectrum.map(point=>point.magnitude),1e-12);
-	fftContext.strokeStyle='#55d6be';
+	const yForMagnitude=magnitude=>{
+		const position=logarithmicYAxis
+			?-Math.max(-80,20*Math.log10(Math.max(magnitude/peak,1e-12)))/80
+			:1-magnitude/peak;
+		return top+plotHeight*position
+	};
+	if(estimatedSpectrum.length){
+		fftContext.strokeStyle=colorDesired;
+		fftContext.lineWidth=2;
+		fftContext.setLineDash([6,4]);
+		fftContext.beginPath();
+		estimatedSpectrum.forEach((point,index)=>{
+			const x=left+plotWidth*index/(estimatedSpectrum.length-1);
+			const y=yForMagnitude(point.magnitude);
+			if(index===0)fftContext.moveTo(x,y);
+			else fftContext.lineTo(x,y)
+		});
+		fftContext.stroke();
+		fftContext.setLineDash([])
+	}
+	fftContext.strokeStyle=colorAccent;
 	fftContext.lineWidth=2;
 	fftContext.beginPath();
 	spectrum.forEach((point,index)=>{
-	const decibels=Math.max(-80,20*Math.log10(Math.max(point.magnitude/peak,1e-12)));
-	const x=left+plotWidth*index/(spectrum.length-1);
-	const y=top+plotHeight*(-decibels/80);
-	if(index===0)fftContext.moveTo(x,y);
-	else fftContext.lineTo(x,y)
+		const x=left+plotWidth*index/(spectrum.length-1);
+		const y=yForMagnitude(point.magnitude);
+		if(index===0)fftContext.moveTo(x,y);
+		else fftContext.lineTo(x,y)
 	});
 	fftContext.stroke();
-	if(SHOW_ESTIMATED_CUTOFF&&estimatedCutoffHz!==null&&spectrum.length){
-		const sampleRate=50;
-		const angularCutoff=2*Math.PI*estimatedCutoffHz/sampleRate;
-		const cosCutoff=Math.cos(angularCutoff);
-		const radicand=(cosCutoff*cosCutoff)-(4*cosCutoff)+3;
-		const alpha=radicand>=0?cosCutoff-1+Math.sqrt(radicand):null;
-		if(alpha!==null&&alpha>0&&alpha<=1){
-			fftContext.fillStyle='#ffb86b';
-			spectrum.forEach((point,index)=>{
-				const omega=2*Math.PI*point.frequency/sampleRate;
-				const cosine=Math.cos(omega);
-				const magnitude=alpha/Math.sqrt(1+(1-alpha)*(1-alpha)-2*(1-alpha)*cosine);
-				const decibels=Math.max(-80,20*Math.log10(Math.max(magnitude,1e-12)));
-				const x=left+plotWidth*index/(spectrum.length-1);
-				const y=top+plotHeight*(-decibels/80);
-				fftContext.beginPath();
-				fftContext.arc(x,y,2.5,0,2*Math.PI);
-				fftContext.fill()
-			})
-		}
-	}
-	fftContext.fillStyle='#b8cbd3';
+	fftContext.fillStyle=colorLabelText;
 	fftContext.fillText('0 Hz',left,height-8);
 	fftContext.textAlign='right';
 	fftContext.fillText(`${spectrum[spectrum.length-1].frequency.toFixed(1)} Hz`,width-right,height-8);
-	fftContext.textAlign='left'
+	fftContext.textAlign='left';
+	if(fftMouse&&fftMouse.x>=left&&fftMouse.x<=width-right&&fftMouse.y>=top&&fftMouse.y<=height-bottom){
+		const frequency=spectrum[spectrum.length-1].frequency*(fftMouse.x-left)/plotWidth;
+		const magnitude=maxMagnitude=>logarithmicYAxis
+			?`${(-80*(fftMouse.y-top)/plotHeight).toFixed(1)} dB`
+			:Number((peak*(1-(fftMouse.y-top)/plotHeight)).toPrecision(4)).toString();
+		fftContext.save();
+		fftContext.setLineDash([3,3]);
+		fftContext.strokeStyle=colorLabelText;
+		fftContext.beginPath();
+		fftContext.moveTo(fftMouse.x,top);
+		fftContext.lineTo(fftMouse.x,height-bottom);
+		fftContext.moveTo(left,fftMouse.y);
+		fftContext.lineTo(width-right,fftMouse.y);
+		fftContext.stroke();
+		fftContext.setLineDash([]);
+		fftContext.fillStyle=colorPageText;
+		fftContext.fillText(`${frequency.toFixed(1)} Hz, ${magnitude(peak)}`,fftMouse.x+8>width-180?fftMouse.x-188:fftMouse.x+8,Math.max(top+12,fftMouse.y-8));
+		fftContext.restore()
+	}
 }
 
 fftButton.onclick=async()=>{
@@ -889,10 +1237,16 @@ fftButton.onclick=async()=>{
 	fftProgress.value=0;
 	try{
 	const target=document.querySelector('#dsp-target').value;
+	delete fftResults[target];
 	const query=`?target=${encodeURIComponent(target)}`;
 	const startResponse=await fetch(`/api/tuning/samples/start${query}`,{method:'POST'});
 	const startResult=await startResponse.json();
 	if(!startResponse.ok)throw Error(startResult.error||'Could not start sample capture');
+	lastSamples=[];
+	lastSampleRate=0;
+	lastSpectrumTarget='';
+	estimatedSpectrum=[];
+	drawSpectrum(lastSpectrum);
 	let result;
 	while(true){
 		await new Promise(resolve=>setTimeout(resolve,200));
@@ -908,9 +1262,14 @@ fftButton.onclick=async()=>{
 	}
 	fftProgress.value=result.sample_count;
 	if(result.sample_count!==512||result.samples.length!==512)throw Error('Capture did not return all 512 samples');
-	const spectrum=computeSpectrum(result.samples,result.sample_frequency_hz);
-	drawSpectrum(spectrum);
+	lastSamples=result.samples;
+	lastSampleRate=result.sample_frequency_hz;
 	lastSpectrumTarget=target;
+	const spectrum=computeSpectrum(result.samples,result.sample_frequency_hz);
+	fftResults[target]={spectrum,samples:result.samples,sampleRate:result.sample_frequency_hz,
+		cutoffHz:cutoffByTarget[target]||null};
+	updateEstimatedSpectrum(target);
+	drawSpectrum(spectrum);
 	fftDownload.disabled=false;
 	fftStatus.textContent=`Analyzed ${result.sample_count} ${result.target} samples at ${result.sample_frequency_hz} Hz.`;
 	}catch(error){
@@ -920,6 +1279,60 @@ fftButton.onclick=async()=>{
 	fftButton.textContent='Capture samples and analyze FFT'
 	}
 };
+function updateEstimatedSpectrum(target){
+	estimatedSpectrum=[];
+	if(!lastSamples.length||lastSpectrumTarget!==target||estimatedCutoffHz===null)return;
+	const calculateAlpha=cutoff=>{
+		if(!Number.isFinite(cutoff)||cutoff<=0||cutoff>=lastSampleRate/2)return null;
+		const cosine=Math.cos(2*Math.PI*cutoff/lastSampleRate);
+		const radicand=cosine*cosine-4*cosine+3;
+		if(!Number.isFinite(radicand)||radicand<0)return null;
+		const alpha=cosine-1+Math.sqrt(radicand);
+		return Number.isFinite(alpha)&&alpha>0&&alpha<=1?alpha:null
+	};
+	const oldCutoff=(fftResults[target]&&fftResults[target].cutoffHz)||
+		cutoffByTarget[target];
+	const oldAlpha=calculateAlpha(oldCutoff);
+	const newAlpha=calculateAlpha(estimatedCutoffByTarget[target]||
+		estimatedCutoffHz);
+	if(oldAlpha===null||newAlpha===null)return;
+	const rawSamples=[lastSamples[0]];
+	for(let index=1;index<lastSamples.length;index++){
+		const previous=lastSamples[index-1];
+		const filtered=lastSamples[index];
+		if(target==='encoder'){
+			const atStartOrStop=filtered===0||previous===0;
+			const directionChanged=(filtered>0&&previous<0)||(filtered<0&&previous>0);
+			rawSamples.push(atStartOrStop||directionChanged
+				?filtered
+				:previous+(filtered-previous)/oldAlpha)
+		}else{
+			rawSamples.push(previous+(filtered-previous)/oldAlpha)
+		}
+	}
+	let filtered=rawSamples[0];
+	const estimatedSamples=rawSamples.map((sample,index)=>{
+		if(index===0)return filtered;
+		if(target==='encoder'){
+			const atStartOrStop=sample===0||filtered===0;
+			const directionChanged=(sample>0&&filtered<0)||(sample<0&&filtered>0);
+			filtered=atStartOrStop||directionChanged
+				?sample
+				:filtered+newAlpha*(sample-filtered)
+		}else{
+			filtered+=newAlpha*(sample-filtered)
+		}
+		return filtered
+	});
+	estimatedSpectrum=computeSpectrum(estimatedSamples,lastSampleRate)
+}
+fftScaleButton.onclick=()=>{
+	logarithmicYAxis=!logarithmicYAxis;
+	fftScaleButton.textContent=logarithmicYAxis?'Y-axis: Logarithmic':'Y-axis: Raw';
+	fftScaleButton.setAttribute('aria-pressed',String(logarithmicYAxis));
+	drawSpectrum(lastSpectrum)
+};
+loadCutoffTarget(dspTarget.value);
 fftDownload.onclick=()=>{
 	const peak=Math.max(...lastSpectrum.map(point=>point.magnitude),1e-12);
 	const rows=['Frequency (Hz),Magnitude,Relative magnitude (dB)',...lastSpectrum.map(point=>{

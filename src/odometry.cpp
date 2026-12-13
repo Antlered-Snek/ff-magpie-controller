@@ -27,6 +27,14 @@ static uint16_t sensor_sample_count = 0;
 static DSPTarget sensor_capture_target = DSPTarget::None;
 static bool sensor_capture_active = false;
 static bool sensor_capture_complete = false;
+static double pid_samples[PID_SAMPLE_CAPACITY]{};
+static uint16_t pid_sample_count = 0;
+static uint16_t pid_target_sample_count = 0;
+static PID_ControlTarget pid_capture_target = PID_ControlTarget::Linear;
+static double pid_desired_value = 0.0;
+static bool pid_capture_active = false;
+static bool pid_capture_ended = false;
+static bool pid_capture_started = false;
 
 	// Cutoff Frequency Update
 double gyro_z_filter_alpha = GYRO_Z_FILTER_ALPHA;
@@ -67,12 +75,12 @@ void odometry_task(void *parameter) {
 		xQueueOverwrite(measured_twist, &sent);
 
 		// Debug Options
-		const int prescaler = 20;
+		const int prescaler = 100;
 		static int counter = 0;
 		if (counter >= prescaler) {
 			// DEBUG_ENCODERS;
 			// DEBUG_VELOCITY;
-			DEBUG_LINEAR_VELOCITY;
+			// DEBUG_LINEAR_VELOCITY;
 		}
 		else { counter++; }
 		
@@ -188,7 +196,6 @@ double read_wheel_encoders(float delta_time) {
 
 	const double left_velocity  = (left_pulses  * METERS_PER_PULSE * left_direction  * DIREC_MULT) / delta_time;
 	const double right_velocity = (right_pulses * METERS_PER_PULSE * right_direction * DIREC_MULT) / delta_time;
-	record_sensor_sample(DSPTarget::Encoder, right_velocity);
 
 	static double filtered_left_velocity  = 0.0;
 	static double filtered_right_velocity = 0.0;
@@ -201,6 +208,7 @@ double read_wheel_encoders(float delta_time) {
 	};
 	filtered_left_velocity  = filter_wheel_speed(left_velocity, filtered_left_velocity);
 	filtered_right_velocity = filter_wheel_speed(right_velocity, filtered_right_velocity);
+	record_sensor_sample(DSPTarget::Encoder, filtered_right_velocity);
 
 	// Safely store wheel velocities
 	if (xSemaphoreTake(encoder.modify, pdMS_TO_TICKS(10)) == pdPASS) {
@@ -269,10 +277,10 @@ int16_t read_gyro_z_raw() {
 
 double read_gyro_z_rads() {
 	const double gyro_z_raw = read_gyro_z_raw();
-	const double gyro_z = gyro_z_raw - gyro_z_offset;
-	record_sensor_sample(DSPTarget::Gyrometer, (gyro_z / GYRO_SCALE_250) * DEG_TO_RAD);
 	const double filtered_gyro_z = filter_gyro_z_raw(gyro_z_raw) - gyro_z_offset;
-	return (filtered_gyro_z / GYRO_SCALE_250) * DEG_TO_RAD;
+	const double angular_velocity = (filtered_gyro_z / GYRO_SCALE_250) * DEG_TO_RAD;
+	record_sensor_sample(DSPTarget::Gyrometer, angular_velocity);
+	return angular_velocity;
 }
 
 void calibrate_gyro_z() {
@@ -379,6 +387,76 @@ void record_sensor_sample(DSPTarget target, double sample) {
 		}
 	}
 	xSemaphoreGive(sensor_samples_mutex);
+}
+
+bool start_pid_capture(PID_ControlTarget target, double desired_value, uint32_t duration_ms) {
+	if (sensor_samples_mutex == nullptr ||
+		xSemaphoreTake(sensor_samples_mutex, pdMS_TO_TICKS(50)) != pdPASS) {
+		return false;
+	}
+
+	pid_sample_count = 0;
+	const uint32_t requested_samples =
+		static_cast<uint32_t>(duration_ms * ODOMETRY_SAMPLE_FREQUENCY_HZ / 1000.0);
+	pid_target_sample_count = static_cast<uint16_t>(
+		requested_samples == 0 ? 1 :
+		requested_samples > PID_SAMPLE_CAPACITY ? PID_SAMPLE_CAPACITY : requested_samples);
+	pid_capture_target = target;
+	pid_desired_value = desired_value;
+	pid_capture_active = true;
+	pid_capture_ended = false;
+	pid_capture_started = true;
+	xSemaphoreGive(sensor_samples_mutex);
+	return true;
+}
+
+void record_pid_sample(PID_ControlTarget target, double measured_value) {
+	if (sensor_samples_mutex == nullptr) { return; }
+	xSemaphoreTake(sensor_samples_mutex, portMAX_DELAY);
+	if (pid_capture_active && target == pid_capture_target) {
+		pid_samples[pid_sample_count++] = measured_value;
+		// Stop at the command's sample target, but wait for its timer before publishing.
+		if (pid_sample_count == pid_target_sample_count) {
+			pid_capture_active = false;
+		}
+	}
+	xSemaphoreGive(sensor_samples_mutex);
+}
+
+void finish_pid_capture() {
+	if (sensor_samples_mutex == nullptr) { return; }
+	xSemaphoreTake(sensor_samples_mutex, portMAX_DELAY);
+	if (pid_capture_started) {
+		pid_capture_active = false;
+		pid_capture_ended = true;
+	}
+	xSemaphoreGive(sensor_samples_mutex);
+}
+
+PIDCaptureStatus get_pid_capture(PID_Capture &capture) {
+	if (sensor_samples_mutex == nullptr ||
+		xSemaphoreTake(sensor_samples_mutex, pdMS_TO_TICKS(50)) != pdPASS) {
+		return PIDCaptureStatus::Unavailable;
+	}
+
+	capture.sample_count = pid_sample_count;
+	capture.sample_capacity = pid_target_sample_count;
+	capture.desired_value = pid_desired_value;
+	capture.sample_frequency_hz = ODOMETRY_SAMPLE_FREQUENCY_HZ;
+	capture.target = pid_capture_target;
+	PIDCaptureStatus status = PIDCaptureStatus::Idle;
+	if (!pid_capture_started) {
+		status = PIDCaptureStatus::Idle;
+	} else if (pid_capture_ended) {
+		for (uint16_t i = 0; i < capture.sample_count; ++i) {
+			capture.samples[i] = pid_samples[i];
+		}
+		status = PIDCaptureStatus::Complete;
+	} else if (pid_capture_active || pid_sample_count > 0) {
+		status = PIDCaptureStatus::Capturing;
+	}
+	xSemaphoreGive(sensor_samples_mutex);
+	return status;
 }
 
 
