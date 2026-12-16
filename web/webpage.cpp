@@ -97,8 +97,19 @@ label {
 	margin: 10px 0;
 	color: var(--color-label-text);
 }
-#feedforward-field[hidden] {
-	display: none;
+#feedforward-field {
+	display: grid;
+	grid-template-rows: 1fr;
+	transition: grid-template-rows .25s ease, opacity .25s ease;
+}
+#feedforward-field.collapsed {
+	grid-template-rows: 0fr;
+	opacity: 0;
+	pointer-events: none;
+}
+#feedforward-field > div {
+	min-height: 0;
+	overflow: hidden;
 }
 input {
 	display: block;
@@ -297,12 +308,34 @@ form button {
 	margin: 12px 0 0;
 	padding: 0;
 	background: none;
+	display: grid;
+	grid-template-rows: 1fr;
+	transition: grid-template-rows .25s ease, opacity .25s ease;
+}
+#movement-panel > section.collapsed {
+	grid-template-rows: 0fr;
+	opacity: 0;
+	pointer-events: none;
 }
 #movement-panel > section form {
-	height: 310px;
+	min-height: 0;
+	overflow: hidden;
 	display: flex;
 	flex-direction: column;
-	justify-content: space-between;
+	gap: 8px;
+}
+#movement-panel > section form > .run {
+	order: 1;
+}
+#movement-panel > section form > button {
+	order: 2;
+	margin-top: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+	#movement-panel > section,
+	#feedforward-field {
+		transition: none;
+	}
 }
 #servo-panel form,
 #dsp-panel form {
@@ -352,6 +385,9 @@ form button {
 #fft-status {
 	min-height: 1.5em;
 	overflow-wrap: anywhere;
+}
+#pid-plot-download {
+	margin-bottom: 14px;
 }
 #pid-plot-canvas {
 	display: block;
@@ -458,9 +494,9 @@ form button {
 	<div class="telemetry-group">
 		<h3>Power</h3>
 		<div class="telemetry-values">
-			<div class="telemetry-item">Battery pack <b id="battery" class="telemetry-value">0.00 V</b></div>
-			<div class="telemetry-item">Cell 1 <b id="cell1" class="telemetry-value">0.00 V</b></div>
-			<div class="telemetry-item">Cell 2 <b id="cell2" class="telemetry-value">0.00 V</b></div>
+			<div class="telemetry-item">Battery pack <span id="battery" class="telemetry-value"><b>0.00</b> <span class="telemetry-unit">V</span></span></div>
+			<div class="telemetry-item">Cell 1 <span id="cell1" class="telemetry-value"><b>0.00</b> <span class="telemetry-unit">V</span></span></div>
+			<div class="telemetry-item">Cell 2 <span id="cell2" class="telemetry-value"><b>0.00</b> <span class="telemetry-unit">V</span></span></div>
 		</div>
 	</div>
 	<div class="telemetry-group">
@@ -490,7 +526,7 @@ form button {
 	</form>
 </section>
 
-<section id="ang" hidden>
+<section id="ang" class="collapsed" aria-hidden="true" inert>
 	<form action="/api/velocity/angular">
 	<label>Angular velocity (deg/s)<input name="value" type="number" step="any" required></label>
 	<label>Duration (ms)<input name="duration_ms" type="number" min="1" max="600000" required></label>
@@ -499,7 +535,7 @@ form button {
 	</form>
 </section>
 
-<section id="pwm" hidden>
+<section id="pwm" class="collapsed" aria-hidden="true" inert>
 	<form action="/api/pwm">
 	<label>Shared PWM speed (0-1023)<input name="pwm" type="number" min="0" max="1023" required></label>
 	<label class="direction">
@@ -540,10 +576,12 @@ form button {
 	<label><span id="ki-label">Linear Ki</span><input name="ki" type="number" step="any" required></label>
 	<label><span id="kd-label">Linear Kd</span><input name="kd" type="number" step="any" required></label>
 	<div id="feedforward-field">
+		<div>
 		<span id="feedforward-label">Linear feedforward</span>
 		<div class="feedforward-grid">
 		<label><span id="kvf-label">Velocity feedforward (Kvf)</span><input name="kvf" type="number" step="any" required></label>
 		<label><span id="ksf-label">Static feedforward (Ksf)</span><input name="ksf" type="number" step="any" required></label>
+		</div>
 		</div>
 	</div>
 	<button>Update selected PID constants</button>
@@ -615,7 +653,12 @@ const pidModeForMovementTab={lin:'linear',ang:'angular',pwm:'yaw'};
 const movementTabForPidMode={linear:'lin',angular:'ang',yaw:'pwm'};
 function selectMovementTab(value){
 	buttons.forEach(button=>button.classList.toggle('sel',button.dataset.v===value));
-	document.querySelectorAll('#movement-panel > section').forEach(section=>section.hidden=section.id!==value)
+	document.querySelectorAll('#movement-panel > section').forEach(section=>{
+		const collapsed=section.id!==value;
+		section.classList.toggle('collapsed',collapsed);
+		section.inert=collapsed;
+		section.setAttribute('aria-hidden',String(collapsed))
+	})
 }
 buttons.forEach(b=>{
 	b.onclick=()=>{
@@ -657,7 +700,9 @@ pidModes.forEach(b=>b.onclick=()=>{
 	pidForm.elements.ki.value=pidValues[b.dataset.mode][1];
 	pidForm.elements.kd.value=pidValues[b.dataset.mode][2];
 	const usesFeedforward=b.dataset.mode!=='yaw';
-	feedforwardField.hidden=!usesFeedforward;
+	feedforwardField.classList.toggle('collapsed',!usesFeedforward);
+	feedforwardField.inert=!usesFeedforward;
+	feedforwardField.setAttribute('aria-hidden',String(!usesFeedforward));
 	pidForm.elements.kvf.required=usesFeedforward;
 	pidForm.elements.ksf.required=usesFeedforward;
 	if(usesFeedforward){
@@ -1042,9 +1087,9 @@ async function status(){
 	document.querySelector('#telemetry-magnet').textContent=s.magnet_state?'ON':'OFF';
 	document.querySelector('#telemetry-magnet').classList.toggle('on',s.magnet_state);
 	showGrabberState(s.servo_state,s.magnet_state);
-	document.querySelector('#battery').textContent=s.battery_voltage.toFixed(2)+' V';
-	document.querySelector('#cell1').textContent=s.cell1.toFixed(2)+' V';
-	document.querySelector('#cell2').textContent=s.cell2.toFixed(2)+' V';
+	document.querySelector('#battery b').textContent=s.battery_voltage.toFixed(2);
+	document.querySelector('#cell1 b').textContent=s.cell1.toFixed(2);
+	document.querySelector('#cell2 b').textContent=s.cell2.toFixed(2);
 	document.querySelector('#telemetry-connection').textContent='Live';
 	document.querySelector('#telemetry-connection').classList.remove('offline');
 	document.querySelector('#telemetry-connection').classList.add('connected')
