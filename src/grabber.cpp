@@ -5,8 +5,8 @@
 
 
 // Macros
-#define MOVE_GRABBER	servo.writeMicroseconds(deployment_active ? servo_positions.deployment_us : servo_positions.storage_us)
-#define ACTIVATE_MAG	digitalWrite(ELECTROMAG_PIN, deployment_active);
+#define MOVE_GRABBER	servo.writeMicroseconds(state.servo ? servo_positions.deployment_us : servo_positions.storage_us)
+#define ACTIVATE_MAG	digitalWrite(ELECTROMAG_PIN, state.magnet);
 
 
 // Variables
@@ -52,7 +52,8 @@ void grabber_setup() {
 }
 
 void grabber_task(void *paramater) {
-	bool deployment_active = false;
+	// bool deployment_active = false;
+	Grabber state{};
 	while(true) {
 		// Getting New Preferences
 		Servo_Positions update{};
@@ -61,15 +62,16 @@ void grabber_task(void *paramater) {
 			MOVE_GRABBER;
 		}
 
-		// Getting commands to move grabber
+		// Apply the servo and magnet commands independently.
 		Grabber received{};
 		if (xQueueReceive(grab, &received, pdMS_TO_TICKS(50)) == pdPASS) {
-			deployment_active = received.state;
+			state = received;
 			MOVE_GRABBER;
 			ACTIVATE_MAG;
-			Serial.printf("Toggling grabber!\n");
-			Serial.printf("   - Deployment State: %s\n", deployment_active ? "True" : "False");
-			Serial.printf("   - Servo Ouput ms  : %d\n", deployment_active ? servo_positions.deployment_us : servo_positions.storage_us);
+			Serial.printf("Grabber: servo=%s magnet=%s\n",
+				state.servo  ? "DEPLOYED" : "STOWED",
+				state.magnet ? "ON" : "OFF"
+			);
 			Serial.printf("\n\n");
 		}
 	}

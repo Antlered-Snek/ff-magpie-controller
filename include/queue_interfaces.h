@@ -30,7 +30,7 @@ extern QueueHandle_t servo_update;
 // Mailbox Formats
 typedef struct { uint16_t cell1_mv, cell2_mv; } Battery_Voltage;
 typedef struct { double linear, angular; } Twist;
-typedef struct { bool state; } Grabber;
+typedef struct { bool servo, magnet; } Grabber;
 typedef struct { uint16_t distance; } Rangefinder;
 
 typedef struct { 

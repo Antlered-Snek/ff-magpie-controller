@@ -250,15 +250,20 @@ form button {
 	min-height: 1em;
 	color: var(--color-error-text);
 }
-#toggle {
-	width: 100%;
+#grabber-controls {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
 	margin-top: 10px;
 	margin-bottom: 20px;
+}
+#grabber-controls button {
+	width: 100%;
 	padding: 12px;
 	font-weight: 700;
 	background: var(--color-toggle-background);
 }
-#toggle.on {
+#grabber-controls button.on {
 	background: var(--color-success);
 }
 .layout {
@@ -292,6 +297,12 @@ form button {
 	margin: 12px 0 0;
 	padding: 0;
 	background: none;
+}
+#movement-panel > section form {
+	height: 310px;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
 }
 #servo-panel form,
 #dsp-panel form {
@@ -341,16 +352,6 @@ form button {
 #fft-status {
 	min-height: 1.5em;
 	overflow-wrap: anywhere;
-}
-#pid-plot-toggle label {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-#pid-plot-toggle input {
-	display: inline-block;
-	width: auto;
-	margin: 0;
 }
 #pid-plot-canvas {
 	display: block;
@@ -438,7 +439,10 @@ form button {
 </style>
 
 <h1>Magpie Tuning</h1>
-<button id="toggle" aria-pressed="false">Grabber: OFF</button>
+<div id="grabber-controls" aria-label="Grabber controls">
+	<button type="button" id="servo-toggle" aria-pressed="false">Servo: STOWED</button>
+	<button type="button" id="magnet-toggle" aria-pressed="false">Magnet: OFF</button>
+</div>
 <aside id="telemetry" aria-label="Live telemetry">
 	<div class="telemetry-heading">
 		<h2>Live telemetry</h2>
@@ -462,7 +466,8 @@ form button {
 	<div class="telemetry-group">
 		<h3>Grabber</h3>
 		<div class="telemetry-values">
-			<div class="telemetry-item">State <b id="telemetry-grabber" class="telemetry-state">OFF</b></div>
+			<div class="telemetry-item">Servo <b id="telemetry-servo" class="telemetry-state">STOWED</b></div>
+			<div class="telemetry-item">Magnet <b id="telemetry-magnet" class="telemetry-state">OFF</b></div>
 		</div>
 	</div>
 </aside>
@@ -471,9 +476,9 @@ form button {
 <section id="movement-panel">
 <h2>Velocity Control</h2>
 <nav>
-	<button class="sel" data-v="lin">Linear</button>
-	<button data-v="ang">Angular</button>
-	<button data-v="pwm">PWM</button>
+	<button type="button" class="sel" data-v="lin">Linear</button>
+	<button type="button" data-v="ang">Angular</button>
+	<button type="button" data-v="pwm">PWM</button>
 </nav>
 
 <section id="lin">
@@ -512,12 +517,10 @@ form button {
 	<div class="run" hidden></div>
 	</form>
 </section>
-<div id="pid-plot-toggle">
-	<label><input id="pid-plot-checkbox" type="checkbox"> Show PID plot</label>
-</div>
-<div id="pid-plot-panel" hidden>
+<div id="pid-plot-panel">
 	<h3 id="pid-plot-title">PID response</h3>
 	<p id="pid-plot-status" role="status">Start a web control command to capture its PID response.</p>
+	<button type="button" id="pid-plot-download" disabled>Download PID plot data as CSV</button>
 	<div id="pid-plot-legend"><span class="measured">Measured</span><span class="desired">Desired</span></div>
 	<canvas id="pid-plot-canvas" aria-label="PID desired and measured values over time"></canvas>
 </div>
@@ -605,13 +608,19 @@ const colorLabelText=style.getPropertyValue('--color-label-text').trim();
 const colorPageText=style.getPropertyValue('--color-page-text').trim();
 const colorAccent=style.getPropertyValue('--color-accent').trim();
 const colorDesired=style.getPropertyValue('--color-desired').trim();
-const buttons=[...document.querySelectorAll('nav button')];
+const buttons=[...document.querySelectorAll('#movement-panel nav button')];
 const msg=document.querySelector('#msg');
 
+const pidModeForMovementTab={lin:'linear',ang:'angular',pwm:'yaw'};
+const movementTabForPidMode={linear:'lin',angular:'ang',yaw:'pwm'};
+function selectMovementTab(value){
+	buttons.forEach(button=>button.classList.toggle('sel',button.dataset.v===value));
+	document.querySelectorAll('#movement-panel > section').forEach(section=>section.hidden=section.id!==value)
+}
 buttons.forEach(b=>{
 	b.onclick=()=>{
-	buttons.forEach(x=>x.classList.toggle('sel',x===b));
-	document.querySelectorAll('#movement-panel > section').forEach(x=>x.hidden=x.id!==b.dataset.v)
+	selectMovementTab(b.dataset.v);
+	pidModes.find(mode=>mode.dataset.mode===pidModeForMovementTab[b.dataset.v]).click()
 	}
 });
 
@@ -659,6 +668,7 @@ pidModes.forEach(b=>b.onclick=()=>{
 	document.querySelector('#kp-label').textContent=`${pidNames[b.dataset.mode]} Kp`;
 	document.querySelector('#ki-label').textContent=`${pidNames[b.dataset.mode]} Ki`;
 	document.querySelector('#kd-label').textContent=`${pidNames[b.dataset.mode]} Kd`;
+	selectMovementTab(movementTabForPidMode[b.dataset.mode]);
 });
 async function loadPidValues(){
 	try{
@@ -785,10 +795,9 @@ document.querySelectorAll('form').forEach(f=>{
 	}
 });
 
-const pidPlotCheckbox=document.querySelector('#pid-plot-checkbox');
-const pidPlotPanel=document.querySelector('#pid-plot-panel');
 const pidPlotTitle=document.querySelector('#pid-plot-title');
 const pidPlotStatus=document.querySelector('#pid-plot-status');
+const pidPlotDownload=document.querySelector('#pid-plot-download');
 const pidPlotCanvas=document.querySelector('#pid-plot-canvas');
 const pidPlotContext=pidPlotCanvas.getContext('2d');
 let pidPlotCapture=null;
@@ -800,10 +809,6 @@ const pidPlotNames={
 	'yaw correction':'Yaw correction'
 };
 
-pidPlotCheckbox.onchange=()=>{
-	pidPlotPanel.hidden=!pidPlotCheckbox.checked;
-	if(pidPlotCheckbox.checked)drawPidPlot()
-};
 pidPlotCanvas.onmousemove=event=>{
 	const bounds=pidPlotCanvas.getBoundingClientRect();
 	pidPlotMouse={x:event.clientX-bounds.left,y:event.clientY-bounds.top};
@@ -904,6 +909,7 @@ function drawPidPlot(){
 async function startPidCapturePolling(action){
 	const generation=++pidCaptureGeneration;
 	pidPlotCapture=null;
+	pidPlotDownload.disabled=true;
 	const target=action.endsWith('/api/velocity/linear')
 		?'linear'
 		:action.endsWith('/api/velocity/angular')?'angular':'yaw correction';
@@ -930,12 +936,14 @@ async function startPidCapturePolling(action){
 				return
 			}
 			pidPlotCapture={
+				target:result.target,
 				samples:result.samples,
 				desiredValue:result.desired_value,
 				sampleRate:result.sample_frequency_hz
 			};
 			pidPlotTitle.textContent=`${pidPlotNames[result.target]} PID response`;
 			pidPlotStatus.textContent=`Captured ${result.sample_count} samples at ${result.sample_frequency_hz} Hz.`;
+			pidPlotDownload.disabled=false;
 			drawPidPlot();
 			return
 		}
@@ -943,8 +951,23 @@ async function startPidCapturePolling(action){
 		if(generation===pidCaptureGeneration)pidPlotStatus.textContent=error.message||'PID sampling failed'
 	}
 }
+pidPlotDownload.onclick=()=>{
+	if(!pidPlotCapture)return;
+	const rows=['Time (s),Measured,Desired',...pidPlotCapture.samples.map((value,index)=>
+		`${index/pidPlotCapture.sampleRate},${value},${pidPlotCapture.desiredValue}`)];
+	const blob=new Blob([rows.join('\r\n')],{type:'text/csv;charset=utf-8'});
+	const url=URL.createObjectURL(blob);
+	const link=document.createElement('a');
+	link.href=url;
+	link.download=`${pidPlotCapture.target.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}-pid-response.csv`;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(()=>URL.revokeObjectURL(url),1000)
+};
 
 window.addEventListener('resize',drawPidPlot);
+drawPidPlot();
 
 const servoForm=document.querySelector('#servo-form');
 const servoStatus=document.querySelector('#servo-status');
@@ -982,24 +1005,30 @@ savePid.onclick=async()=>{
 	}
 };
 
-const toggle=document.querySelector('#toggle');
-function showState(on){
-	toggle.textContent=`Grabber: ${on?'ON':'OFF'}`;
-	toggle.classList.toggle('on',on);
-	toggle.setAttribute('aria-pressed',on)
+const servoToggle=document.querySelector('#servo-toggle');
+const magnetToggle=document.querySelector('#magnet-toggle');
+function showGrabberState(servo,magnet){
+	servoToggle.textContent=`Servo: ${servo?'DEPLOYED':'STOWED'}`;
+	servoToggle.classList.toggle('on',servo);
+	servoToggle.setAttribute('aria-pressed',servo);
+	magnetToggle.textContent=`Magnet: ${magnet?'ON':'OFF'}`;
+	magnetToggle.classList.toggle('on',magnet);
+	magnetToggle.setAttribute('aria-pressed',magnet)
 }
-toggle.onclick=async()=>{
-	toggle.disabled=true;
+async function setGrabberState(key,value,button){
+	button.disabled=true;
 	try{
-	let r=await fetch('/api/grabber',{method:'POST'}),s=await r.json();
+	let r=await fetch('/api/grabber',{method:'POST',body:new URLSearchParams({[key]:String(value)})}),s=await r.json();
 	if(!r.ok)throw Error(s.error);
-	showState(s.grabber_state)
+	showGrabberState(s.servo_state,s.magnet_state)
 	}catch(e){
 	msg.textContent=e.message||'Connection failed'
 	}finally{
-	toggle.disabled=false
+	button.disabled=false
 	}
-};
+}
+servoToggle.onclick=()=>setGrabberState('servo',servoToggle.getAttribute('aria-pressed')!=='true',servoToggle);
+magnetToggle.onclick=()=>setGrabberState('magnet',magnetToggle.getAttribute('aria-pressed')!=='true',magnetToggle);
 
 async function status(){
 	try{
@@ -1008,8 +1037,11 @@ async function status(){
 	let s=await r.json();
 	document.querySelector('#telemetry-lv').textContent=s.linear_velocity.toFixed(2);
 	document.querySelector('#telemetry-av').textContent=s.angular_velocity.toFixed(2);
-	document.querySelector('#telemetry-grabber').textContent=s.grabber_state?'ON':'OFF';
-	document.querySelector('#telemetry-grabber').classList.toggle('on',s.grabber_state);
+	document.querySelector('#telemetry-servo').textContent=s.servo_state?'DEPLOYED':'STOWED';
+	document.querySelector('#telemetry-servo').classList.toggle('on',s.servo_state);
+	document.querySelector('#telemetry-magnet').textContent=s.magnet_state?'ON':'OFF';
+	document.querySelector('#telemetry-magnet').classList.toggle('on',s.magnet_state);
+	showGrabberState(s.servo_state,s.magnet_state);
 	document.querySelector('#battery').textContent=s.battery_voltage.toFixed(2)+' V';
 	document.querySelector('#cell1').textContent=s.cell1.toFixed(2)+' V';
 	document.querySelector('#cell2').textContent=s.cell2.toFixed(2)+' V';

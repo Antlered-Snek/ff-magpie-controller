@@ -91,8 +91,8 @@ void pilot_setup() {
 
 // Function Definitions
 void apply_serial_command(char *line) {
-	// Serial1 command format is "<linear>,<angular>,<grabber>" where grabber is
-	// 0/1 or false/true. Reject malformed or non-finite motion values.
+	// Serial1 command format is "<linear>,<angular>,<servo>,<magnet>".
+	// The grabber fields accept 0/1 or false/true.
 	char *firstEnd;
 	double linear = strtod(line, &firstEnd);
 	if (firstEnd == line || *firstEnd != ',') { return; }
@@ -105,38 +105,43 @@ void apply_serial_command(char *line) {
 		return;
 	}
 
-	char *stateValue = secondEnd + 1;
-	while (*stateValue == ' ' || *stateValue == '\t') {
-		++stateValue;
+	char *servoValue = secondEnd + 1;
+	char *magnetValue = strchr(servoValue, ',');
+	if (magnetValue == nullptr) { return; }
+	*magnetValue++ = '\0';
+	const auto parseBoolean = [](char *value, bool &state) {
+		while (*value == ' ' || *value == '\t') { ++value; }
+		char *end = value + strlen(value);
+		while (end > value && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) { --end; }
+		*end = '\0';
+		if (strcmp(value, "1") == 0 || strcasecmp(value, "true") == 0) { state = true; return true; }
+		if (strcmp(value, "0") == 0 || strcasecmp(value, "false") == 0) { state = false; return true; }
+		return false;
+	};
+	Grabber grabberState{};
+	if (!parseBoolean(servoValue, grabberState.servo) ||
+		!parseBoolean(magnetValue, grabberState.magnet) ||
+		strchr(magnetValue, ',') != nullptr) {
+		return;
 	}
-	char *end = stateValue + strlen(stateValue);
-	while (end > stateValue &&
-		   (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) {
-		--end;
-	}
-	*end = '\0';
-
-	bool grabberState;
-	if 		(strcmp(stateValue, "1") == 0 || strcasecmp(stateValue, "true")  == 0)	{ grabberState = true; }
-	else if (strcmp(stateValue, "0") == 0 || strcasecmp(stateValue, "false") == 0)	{ grabberState = false; }
-	else { return; }
 
 	finish_pid_capture();
 
 	// Update Data
 	pilot_state.move.linear		= linear;
 	pilot_state.move.angular	= angular;
-	pilot_state.grabber.state	= grabberState;
+	pilot_state.grabber			= grabberState;
 	BaseType_t twistQueueResult	= xQueueOverwrite(desired_twist, &pilot_state.move);
 	BaseType_t grabQueueResult	= xQueueOverwrite(grab, &pilot_state.grabber);
 
 	// Debug only: report accepted Serial1 values and whether both queues were updated.
 	Serial.printf(
-		"DEBUG Serial1 accepted: linear=%.3f angular=%.3f grabber=%s "
+		"DEBUG Serial1 accepted: linear=%.3f angular=%.3f servo=%s magnet=%s "
 		"target_twist=%s grab=%s\n",
 		static_cast<double>(pilot_state.move.linear),
 		static_cast<double>(pilot_state.move.angular),
-		pilot_state.grabber.state ? "ON" : "OFF",
+		pilot_state.grabber.servo ? "DEPLOYED" : "STOWED",
+		pilot_state.grabber.magnet ? "ON" : "OFF",
 		twistQueueResult == pdPASS ? "OK" : "FAILED",
 		grabQueueResult == pdPASS ? "OK" : "FAILED");
 
@@ -199,11 +204,12 @@ void expire_timed_command() {
 
 void send_serial_telemetry() {
 	const Telemetry_Data &telemetry = pilot_state.telemetry;
-	// Output: <linear>,<angular>,<grabber>,<cell1_mv>,<cell2_mv>,<distance>\n
-	Serial1.printf("%.3f,%.3f,%u,%u,%u,%u\n",
+	// Output: <linear>,<angular>,<servo>,<magnet>,<cell1_mv>,<cell2_mv>,<distance>\n
+	Serial1.printf("%.3f,%.3f,%u,%u,%u,%u,%u\n",
 				   telemetry.move.linear,
 				   telemetry.move.angular,
-				   static_cast<unsigned>(telemetry.grabber.state),
+				   static_cast<unsigned>(telemetry.grabber.servo),
+				   static_cast<unsigned>(telemetry.grabber.magnet),
 				   static_cast<unsigned>(telemetry.battery.cell1_mv),
 				   static_cast<unsigned>(telemetry.battery.cell2_mv),
 				   static_cast<unsigned>(telemetry.rangefinder.distance));

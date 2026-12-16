@@ -45,7 +45,7 @@ void controller_setup() {
 	lidar.distance 	 = 10000;		// Default of 10m
 	battery.cell1_mv = 3800;		// Default of 3.8V
 	battery.cell2_mv = 3800;		// Default of 3.8V
-	arm.state = false;
+	arm = { false, false };
 	Serial.println("> Defaults initialized...");
 
 	// Getting PID Constants

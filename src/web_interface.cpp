@@ -559,18 +559,45 @@ void action_pid_status() {
 }
 
 void action_grabber() {
-	pilot_state.grabber.state = !pilot_state.grabber.state;
-
-	// Send to Queue and Message
-	BaseType_t queueResult = xQueueOverwrite(grab, &pilot_state.grabber);
-	// Debug only: report accepted web grabber state and queue result.
-	Serial.printf(
-		"DEBUG Web grabber: state=%s grab=%s\n",
-		pilot_state.grabber.state ? "ON" : "OFF",
-		queueResult == pdPASS ? "OK" : "FAILED");
-	server.send(200, "application/json",
-				pilot_state.grabber.state ? "{\"grabber_state\":true}"
-										  : "{\"grabber_state\":false}");
+	Grabber requested = pilot_state.grabber;
+	bool hasUpdate = false;
+	const auto readState = [](const char *key, bool &state) {
+		const String value = server.arg(key);
+		if (value == "1" || value.equalsIgnoreCase("true")) { state = true; return true; }
+		if (value == "0" || value.equalsIgnoreCase("false")) { state = false; return true; }
+		return false;
+	};
+	if (server.hasArg("servo")) {
+		if (!readState("servo", requested.servo)) {
+			server.send(400, "application/json", "{\"error\":\"Servo must be true or false.\"}");
+			return;
+		}
+		hasUpdate = true;
+	}
+	if (server.hasArg("magnet")) {
+		if (!readState("magnet", requested.magnet)) {
+			server.send(400, "application/json", "{\"error\":\"Magnet must be true or false.\"}");
+			return;
+		}
+		hasUpdate = true;
+	}
+	if (!hasUpdate) {
+		server.send(400, "application/json", "{\"error\":\"Provide a servo or magnet state.\"}");
+		return;
+	}
+	if (grab == nullptr || xQueueOverwrite(grab, &requested) != pdPASS) {
+		server.send(503, "application/json", "{\"error\":\"Grabber command could not be queued.\"}");
+		return;
+	}
+	pilot_state.grabber = requested;
+	Serial.printf("DEBUG Web grabber: servo=%s magnet=%s\n",
+		requested.servo ? "DEPLOYED" : "STOWED",
+		requested.magnet ? "ON" : "OFF");
+	char json[64];
+	snprintf(json, sizeof(json), "{\"servo_state\":%s,\"magnet_state\":%s}",
+		requested.servo ? "true" : "false",
+		requested.magnet ? "true" : "false");
+	server.send(200, "application/json", json);
 }
 
 void action_telemetry() {
@@ -582,11 +609,12 @@ void action_telemetry() {
 	char json[192];
 	snprintf(json, sizeof(json),
 			 "{\"linear_velocity\":%.7g,\"angular_velocity\":%.7g,"
-			 "\"grabber_state\":%s,\"battery_voltage\":%.2f,"
+			 "\"servo_state\":%s,\"magnet_state\":%s,\"battery_voltage\":%.2f,"
 			 "\"cell1\":%.2f,\"cell2\":%.2f}",
 			 static_cast<double>(pilot_state.telemetry.move.linear),
 			 static_cast<double>(pilot_state.telemetry.move.angular*RAD_TO_DEG),
-			 pilot_state.telemetry.grabber.state ? "true" : "false",
+			 pilot_state.telemetry.grabber.servo ? "true" : "false",
+			 pilot_state.telemetry.grabber.magnet ? "true" : "false",
 			 static_cast<double>(batteryVoltage),
 			 static_cast<double>(cell1Voltage),
 			 static_cast<double>(cell2Voltage));
